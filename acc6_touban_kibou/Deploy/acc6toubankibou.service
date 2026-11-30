@@ -1,0 +1,29 @@
+# systemd：加速器6系の希望調査フォームを pfexp-appserver 上で常駐させる（Linux の場合）。
+# /etc/systemd/system/acc6toubankibou.service に置き、次で起動・自動起動にする：
+#   sudo systemctl daemon-reload
+#   sudo systemctl enable --now acc6toubankibou
+#
+# ・/opt/Acc6ToubanKibou に「dotnet publish -c Release」の出力一式を置く想定
+# ・PF 版（toubankibou.service、/opt/ToubanKibou、ポート 5080）とはサービス名・配置先・ポートを分けてある
+# ・User は acc6 版専用のアカウント acc6toubankibou（PF 版の toubankibou とは別）。
+#   App_Data（設定・ログイン用の鍵の保存先）に書き込めるよう、/opt/Acc6ToubanKibou の持ち主をこのアカウントにする：
+#     sudo useradd --system --no-create-home --shell /usr/sbin/nologin acc6toubankibou
+#     sudo chown -R acc6toubankibou: /opt/Acc6ToubanKibou
+# ・127.0.0.1 だけで待ち受けるので、外からは nginx / Apache 経由でしか開けない
+
+[Unit]
+Description=Acc6 Touban Kibou Form (加速器6系 運転当番希望調査フォーム)
+After=network.target
+
+[Service]
+WorkingDirectory=/opt/Acc6ToubanKibou
+ExecStart=/usr/bin/dotnet /opt/Acc6ToubanKibou/acc6_touban_kibou.dll
+Restart=always
+RestartSec=10
+User=acc6toubankibou
+Environment=ASPNETCORE_ENVIRONMENT=Production
+Environment=ASPNETCORE_URLS=http://127.0.0.1:5081
+Environment=DOTNET_PRINT_TELEMETRY_MESSAGE=false
+
+[Install]
+WantedBy=multi-user.target

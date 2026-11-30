@@ -1,0 +1,225 @@
+@model StaffViewModel
+@{
+    ViewData["Title"] = "データベース管理";
+    ViewData["User"] = Model.User;
+    ViewData["LogoutController"] = "Admin";
+    // 編集ボタンに持たせる値（列の並びは DB から取っているので、列名で位置を探す）
+    string? Cell(string?[] row, string column)
+    {
+        var i = Model.Table!.Columns.IndexOf(column);
+        return i < 0 ? null : row[i];
+    }
+}
+
+<div class="page-title-row">
+    <h1>データベース管理</h1>
+    @* 「新規登録」は「管理者ページへ戻る」の左隣 *@
+    <div class="title-actions">
+        @if (Model.Table != null)
+        {
+            <button type="button" class="btn btn-confirm btn-shift-request staff-create">新規登録</button>
+        }
+        <a class="btn btn-confirm btn-back btn-shift-request" asp-controller="Admin" asp-action="Index">管理者ページへ戻る</a>
+    </div>
+</div>
+
+<section class="admin-section">
+    @* パスワードは表示しない（DB から読み出してもいない） *@
+    <div class="table-title-row">
+        <h2><partial name="_Icon" model="@("database")" />Staff テーブル@(Model.Table != null ? $"（{Model.Table.Rows.Count} 件）" : "")</h2>
+    </div>
+    @if (Model.Error != null)
+    {
+        <p class="field-error">@Model.Error</p>
+    }
+    else if (Model.Table is { } table)
+    {
+        var roleIndex = table.Columns.IndexOf("Role");
+        var statusIndex = table.Columns.IndexOf("Status");
+        <div class="table-scroll">
+        <table class="confirm-table requests-table staff-table">
+            <thead>
+                <tr>
+                    @foreach (var c in table.Columns)
+                    {
+                        <th class="nowrap">@c</th>
+                    }
+                    <th class="nowrap">編集</th>
+                    <th class="nowrap">パスワード</th>
+                </tr>
+            </thead>
+            <tbody>
+                @for (var r = 0; r < table.Rows.Count; r++)
+                {
+                    var row = table.Rows[r];
+                    var excluded = table.Excluded[r];
+                    @* 配分対象外（Exclude = 1）の職員の行はグレーにする。切り替えは編集モーダルで行う *@
+                    <tr class="@(excluded ? "is-excluded" : null)">
+                        @for (var i = 0; i < row.Length; i++)
+                        {
+                            <td class="nowrap">
+                                @* NULL は空欄にする。Role の Admin は「管理者」、Status の記号は名前（A, B, C → 昼・準夜・夜）で表示する（DB の値はそのまま） *@
+                                @(i == roleIndex && row[i] == UserDirectory.AdminRole ? "管理者"
+                                    : i == statusIndex && !string.IsNullOrWhiteSpace(row[i]) ? ShiftCodes.Text(ShiftCodes.Parse(row[i]))
+                                    : row[i])
+                            </td>
+                        }
+                        <td class="nowrap edit-col">
+                            <button type="button" class="btn btn-primary btn-small staff-edit"
+                                    data-id="@Cell(row, "ID")" data-name="@Cell(row, "Name")" data-mail="@Cell(row, "Mail")"
+                                    data-status="@Cell(row, "Status")" data-role="@Cell(row, "Role")"
+                                    data-exclude="@(excluded ? "true" : "false")">編集</button>
+                        </td>
+                        @* 一番右：パスワードを管理者が決めた初期パスワードに戻す（staff-pw-reset.js がモーダルを開く） *@
+                        <td class="nowrap edit-col">
+                            <button type="button" class="link-danger staff-pw-reset"
+                                    data-id="@Cell(row, "ID")" data-name="@Cell(row, "Name")" data-mail="@Cell(row, "Mail")">パスワードリセット</button>
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+        </div>
+    }
+</section>
+
+@* 編集・新規登録のモーダル：入力画面 →「確認」→ 確認画面 →「確定」で送信（「戻る」で入力画面へ）。
+   送信先は staff-edit.js が編集なら UpdateStaff、新規登録なら CreateStaff にする。
+   編集では「このユーザーを削除」→ 削除の確認画面 →「削除」で DeleteStaff に送る *@
+<dialog id="staff-dialog" class="staff-dialog" aria-labelledby="staff-dialog-title">
+    <form id="staff-form" asp-controller="Admin" asp-action="UpdateStaff" method="post" novalidate
+          data-update-action="@Url.Action("UpdateStaff", "Admin")" data-create-action="@Url.Action("CreateStaff", "Admin")"
+          data-self-mail="@Model.User.Email">
+        <input type="hidden" name="id" id="staff-id" />
+
+        <div class="dialog-step" data-step="edit">
+            <h2 id="staff-dialog-title">職員情報の編集</h2>
+            <div class="staff-fields">
+                @* ID は通し番号なので表示だけ（新規登録では登録時に自動で付く） *@
+                <span class="field-label">ID</span>
+                <div><span id="staff-id-text" class="readonly-value"></span></div>
+
+                @* 全角スペースや連続した空白は、確認時に半角スペース 1 つにそろえる。
+                   区切りのない氏名に自動でスペースは入れられないので、新規登録では注意書きを出す *@
+                <label class="field-label" for="staff-name">氏名</label>
+                <div>
+                    <input id="staff-name" name="name" class="text-input" maxlength="255" required autocomplete="off" />
+                    <p id="staff-name-note" class="field-note" hidden>姓と名の間にスペースを入れてください</p>
+                </div>
+
+                <label class="field-label" for="staff-mail">メールアドレス</label>
+                <input id="staff-mail" name="mail" type="email" class="text-input" maxlength="255" required autocomplete="off" />
+
+                @* DB の Status。チェックした記号を「, 」区切りで入れる（昼 → A、準夜 → B、夜 → C。例 "A, B, C"）。1 つもなしは不可 *@
+                <span class="field-label">担当シフト</span>
+                <div class="status-checks">
+                    <label class="check"><input type="checkbox" id="staff-status-a" name="statusA" value="true" />昼</label>
+                    <label class="check"><input type="checkbox" id="staff-status-b" name="statusB" value="true" />準夜</label>
+                    <label class="check"><input type="checkbox" id="staff-status-c" name="statusC" value="true" />夜</label>
+                </div>
+
+                @* DB の Role。一般 → NULL、管理者 → "Admin" *@
+                <label class="field-label" for="staff-role">権限</label>
+                <select id="staff-role" name="role" class="text-input">
+                    <option value="">一般</option>
+                    <option value="Admin">管理者</option>
+                </select>
+
+                @* DB の Exclude。チェックあり → 1（長期出張などでシフト配分に含めない。Staff からは削除しない）、なし → 0 *@
+                <span class="field-label">配分対象外</span>
+                <div class="status-checks">
+                    <label class="check"><input type="checkbox" id="staff-exclude" name="exclude" value="true" />シフト配分に含めない</label>
+                </div>
+
+                @* 新規登録のときだけ（管理者・一般とも）、ログイン用の初期パスワードを入れる *@
+                <label class="field-label initial-pw" for="staff-initial-pw" hidden>初期パスワード</label>
+                <input id="staff-initial-pw" name="initialPassword" type="password" class="text-input initial-pw" maxlength="128" autocomplete="new-password" hidden />
+
+                <label class="field-label initial-pw" for="staff-initial-pw-confirm" hidden>初期パスワード（確認用）</label>
+                <input id="staff-initial-pw-confirm" name="initialPasswordConfirm" type="password" class="text-input initial-pw" maxlength="128" autocomplete="new-password" hidden />
+            </div>
+            <p id="staff-edit-error" class="field-error" hidden></p>
+            @* 左下に「このユーザーを削除」（編集のときだけ、赤の下線付きの文字）、右下にキャンセル・確認 *@
+            <div class="actions dialog-actions">
+                <button type="button" class="link-danger" data-action="delete" id="staff-delete-open">このユーザーを削除</button>
+                <button type="button" class="btn btn-fixed" data-action="cancel">キャンセル</button>
+                <button type="button" class="btn btn-primary btn-fixed" data-action="confirm">確認</button>
+            </div>
+        </div>
+
+        <div class="dialog-step" data-step="delete" hidden>
+            <h2>ユーザーの削除</h2>
+            <p class="muted">次のユーザーを Staff テーブルから削除します。削除すると元に戻せません。<br />よろしければ「削除」を押してください。</p>
+            <table class="confirm-table staff-confirm-table">
+                <tbody id="staff-delete-rows"></tbody>
+            </table>
+            <div class="actions actions-end">
+                <button type="button" class="btn btn-fixed" data-action="back">戻る</button>
+                <button type="submit" class="btn btn-danger btn-fixed" formaction="@Url.Action("DeleteStaff", "Admin")">削除</button>
+            </div>
+        </div>
+
+        <div class="dialog-step" data-step="confirm" hidden>
+            <h2 id="staff-confirm-title">編集内容の確認</h2>
+            <p id="staff-confirm-lead" class="muted">変更した項目は色付きで表示しています。よろしければ「確定」を押してください。</p>
+            <table class="confirm-table staff-confirm-table">
+                <thead id="staff-confirm-head"><tr><th>項目</th><th>変更前</th><th>変更後</th></tr></thead>
+                <tbody id="staff-confirm-rows"></tbody>
+            </table>
+            <p id="staff-name-warning" class="field-error" hidden>氏名に半角スペースがありません。姓と名の間にスペースを入れる場合は「戻る」で修正してください。</p>
+            <div class="actions actions-end">
+                <button type="button" class="btn btn-fixed" data-action="back">戻る</button>
+                <button type="submit" class="btn btn-primary btn-fixed">確定</button>
+            </div>
+        </div>
+    </form>
+</dialog>
+
+@* パスワードリセットのモーダル：入力画面（職員の情報と初期パスワード）→「確認」→ 確認画面 →「確定」で ResetPassword に送る *@
+<dialog id="pw-reset-dialog" class="staff-dialog" aria-labelledby="pw-reset-title">
+    <form id="pw-reset-form" asp-controller="Admin" asp-action="ResetPassword" method="post" novalidate>
+        <input type="hidden" name="id" id="pw-reset-id" />
+
+        <div class="dialog-step" data-step="edit">
+            <h2 id="pw-reset-title">パスワードリセット</h2>
+            <p class="muted">次の職員のパスワードを、入力した初期パスワードに変更します。</p>
+            <div class="staff-fields">
+                <span class="field-label">ID</span>
+                <div><span id="pw-reset-id-text" class="readonly-value"></span></div>
+
+                <span class="field-label">氏名</span>
+                <div><span id="pw-reset-name" class="readonly-value"></span></div>
+
+                <span class="field-label">メールアドレス</span>
+                <div><span id="pw-reset-mail" class="readonly-value"></span></div>
+
+                <label class="field-label" for="pw-reset-new">初期パスワード</label>
+                <input id="pw-reset-new" name="newPassword" type="password" class="text-input" maxlength="128" autocomplete="new-password" />
+
+                <label class="field-label" for="pw-reset-confirm">初期パスワード（確認用）</label>
+                <input id="pw-reset-confirm" name="newPasswordConfirm" type="password" class="text-input" maxlength="128" autocomplete="new-password" />
+            </div>
+            <p id="pw-reset-error" class="field-error" hidden></p>
+            <div class="actions actions-end">
+                <button type="button" class="btn btn-fixed" data-action="cancel">キャンセル</button>
+                <button type="button" class="btn btn-primary btn-fixed" data-action="confirm">確認</button>
+            </div>
+        </div>
+
+        <div class="dialog-step" data-step="confirm" hidden>
+            <h2>パスワードリセットの確認</h2>
+            <p class="muted">次の職員のパスワードを初期パスワードに変更します。今のパスワードは使えなくなります。<br />よろしければ「確定」を押してください。</p>
+            <table class="confirm-table staff-confirm-table">
+                <tbody id="pw-reset-rows"></tbody>
+            </table>
+            <div class="actions actions-end">
+                <button type="button" class="btn btn-fixed" data-action="back">戻る</button>
+                <button type="submit" class="btn btn-danger btn-fixed">確定</button>
+            </div>
+        </div>
+    </form>
+</dialog>
+
+@section Scripts {
+    <script src="~/js/staff-edit.js" asp-append-version="true"></script>
+    <script src="~/js/staff-pw-reset.js" asp-append-version="true"></script>}

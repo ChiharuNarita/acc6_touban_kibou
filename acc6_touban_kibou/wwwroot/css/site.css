@@ -1,0 +1,1695 @@
+/* 運転当番 希望調査 */
+
+:root {
+  /* テーマカラー：ブラウン #582C18・イエロー #E7B612・グリーン #216455 */
+  --brown: #582c18;
+  --yellow: #e7b612;
+  --green: #216455;
+
+  --base-dark: var(--green);    /* ボタン・リンク */
+  --base-mid: #7a8f86;
+  --accent: var(--yellow);      /* ヘッダー下端の線・ボックスの見出しの帯・アイコン・確認ボタンの下辺・対象期間の帯の線 */
+  --accent-2: var(--green);     /* ヘッダー下端の 2 本目の線・トーストの左の線 */
+  --on-primary: #ffffff;        /* ボタンの上の文字 */
+
+  /* ヘッダーはブラウンの地に、下端へイエローの線 */
+  --header-height: 8rem;            /* 上端の線・ボタンの行・白い余白を含めたヘッダー全体のおおよその高さ（トーストの位置などに使う） */
+  --header-band-height: 4.25rem;    /* その中のブラウンの帯の高さ（イエローの線を除く） */
+  --header-bg: linear-gradient(90deg, #582c18 0%, #6a3720 60%, #7c4528 100%);
+  --header-accent: var(--accent);  --header-text: #ffffff;
+  --header-sub: #ecdccf;
+  --side-bg: #f8f4ee;
+  --page-bg: #f8f4ee;
+  --panel-bg: #ffffff;   /* 枠・カレンダー・表の地は白のまま */
+  --text: #3a2a20;
+  --muted: #7a6b5e;
+  --border: #e5dccd;
+  --surface: #faf6ef;
+  --surface-hover: #f1e9dc;
+  --primary: var(--base-dark);
+  --primary-hover: #1a4f43;
+  --primary-tint: #e8f1ee;
+  --link: var(--base-dark);
+  --confirm: var(--base-dark);
+  --confirm-hover: #1a4f43;
+  --confirm-shadow: #143d33;   /* 確認・送信ボタンの下辺（同系色の影） */
+  --back-bg: #ece1cf;          /* 戻るボタンの地 */
+  --back-bg-hover: #e3d5be;
+  --back-edge: #d8c8ad;        /* 戻るボタンの枠線 */
+  --back-shadow: #c4b192;      /* 戻るボタンの下辺（同系色の影） */
+  --period-bg: #fcefc2;        /* 対象期間の帯：背景のクリーム色と見分けがつく薄いイエロー */
+  --period-edge: #ead58a;      /* 対象期間の帯の枠線 */
+  --period-border: var(--accent);
+  --deadline: #b23b3b;
+  --success-bg: #eaf3ef;
+  --success-text: #1a4f43;
+  --error-bg: #fbe9e7;
+  --error-text: #a33f36;
+
+  /* カレンダーはテーマカラーに合わせず、今までの色のまま */
+  --cal-btn: #4f6f8f;
+  --cal-btn-hover: #435f7b;
+  --cal-border: #d6d4d0;   /* カレンダーの枠線 */
+  --cal-bg: #ffffff;
+  --off-border: #d2d0cc;
+  --off-text: #c4c2be;
+  --sun: #a5565f;
+  --sat: #4f7690;
+  --sun-bg: #ecd6da;   /* 日曜・祝日のマス */
+  --sat-bg: #d6e4ed;   /* 土曜のマス */
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  font-size: 16px;
+  /* スクロールバーの幅をどのページでも空けておき、ページの長さでヘッダーや本文の幅・位置が変わらないようにする */
+  overflow-y: scroll;
+}
+
+body {
+  margin: 0;
+  /* 左右の 1.5 割ずつはグレーアウト */
+  background: var(--side-bg);
+  color: var(--text);
+  font-family: "BIZ UDPGothic", "BIZ UDPゴシック", "BIZ UDGothic", "BIZ UDゴシック", "UD デジタル 教科書体 N-R", sans-serif;
+  line-height: 1.6;
+}
+
+button, input, textarea, select {
+  font-family: inherit;
+  font-size: 1rem;
+}
+
+/* ブラウザ全画面の中央 7 割だけを使う */
+.page {
+  width: 70%;
+  min-height: calc(100vh - var(--header-height));
+  margin: 0 auto;
+  background: var(--page-bg);
+  padding: 2rem 2.5rem 3rem;
+}
+
+/* ヘッダー：画面の上端に細いブラウンの線。白地の中に、使い方・パスワード変更・連絡先のボタンの行と、
+   その下にコンテンツと同じ幅のブラウンの帯（下端にイエローの線） */
+.site-header {
+  position: relative;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  padding-bottom: 0.75rem;
+  border-top: 5px solid var(--brown);
+  background: #ffffff;
+  color: var(--header-text);
+  /* ヘッダーとコンテンツの間に、ブラウン寄りの柔らかい影 */
+  box-shadow: 0 3px 10px rgba(58, 42, 32, 0.08);
+}
+
+/* ヘッダーの中身は .page と同じ幅・余白にして、タイトルをコンテンツの左端にそろえる */
+.header-inner {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+  width: 70%;
+  height: var(--header-band-height);
+  margin: 0 auto;
+  padding: 0 2.5rem;
+  border-bottom: 4px solid var(--header-accent);
+  background: var(--header-bg);
+}
+
+.site-title {
+  font-size: 1.45rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  color: var(--header-text);
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+/* 「加速器6系」と「運転当番希望調査」は文字の下辺（ベースライン）をそろえる */
+.site-title {
+  display: inline-flex;
+  align-items: baseline;
+}
+
+/* タイトルの前の「加速器6系」：太字で大きめ */
+.site-mark {
+  margin-right: 0.6rem;
+  font-size: 2rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  line-height: 1;
+  /* フォントに太字より太い字がないので、同じ色の縁取りで太く見せる */
+  -webkit-text-stroke: 1.5px currentColor;
+}
+
+.header-user {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  min-width: 0;
+}
+
+/* 氏名の前の丸い人のアイコン */
+.user-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 1.6rem;
+  height: 1.6rem;
+  border-radius: 50%;
+  background: var(--accent);
+  color: #ffffff;
+}
+
+.user-name {
+  font-size: 1rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.user-email {
+  color: var(--header-sub);
+  font-size: 0.9rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ヘッダーのログアウトは角の丸い枠線ボタン */
+.btn.btn-header {
+  margin-left: 0.6rem;
+  padding: 0.3rem 1.2rem;
+  border-color: rgba(255, 255, 255, 0.55);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--header-text);
+  white-space: nowrap;
+}
+
+.btn.btn-header:hover {
+  border-color: var(--accent);
+  background: rgba(255, 255, 255, 0.12);
+}
+
+/* 帯の上のボタンの行：帯と同じ幅で、ボタンを右に寄せる */
+.header-nav {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  width: 70%;
+  margin: 0 auto;
+  padding: 0.5rem 2.5rem;
+}
+
+/* 角の丸い白いボタン（左にアイコン） */
+.nav-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.3rem 1.15rem;
+  border: 1px solid var(--back-edge);
+  border-radius: 999px;
+  background: #ffffff;
+  box-shadow: 0 1px 0 var(--border);
+  color: var(--text);
+  font-size: 0.9rem;
+  line-height: 1.4;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.nav-btn:hover {
+  border-color: var(--brown);
+  background: var(--surface-hover);
+}
+
+.nav-btn .title-icon {
+  width: 1.05em;
+  height: 1.05em;
+  margin-right: 0;
+  color: var(--brown);
+}
+
+h1 {
+  font-size: 1.6rem;
+  margin: 0 0 1rem;
+}
+
+h2 {
+  font-size: 1.25rem;
+  margin: 0 0 0.75rem;
+}
+
+a {
+  color: var(--link);
+}
+
+.muted {
+  color: var(--muted);
+}
+
+/* 枠。内側の余白は変数にして、見出しの帯を枠いっぱいに広げるときに使う */
+.card {
+  --card-py: 1.25rem;
+  --card-px: 1.5rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel-bg);
+  padding: var(--card-py) var(--card-px);
+  margin-bottom: 1.5rem;
+}
+
+/* 表は白地のまま（コンテンツの背景色に染まらないように） */
+.confirm-table {
+  background: var(--panel-bg);
+}
+
+/* カレンダーの平日のマスは白 */
+.calendar {
+  background: var(--cal-bg);
+}
+
+/* 枠の最初の見出し（ログイン・お知らせ・受付期間など）は、枠の上端いっぱいの黄色（lemon tea）の帯にする */
+.card > h1:first-child,
+.card > h2:first-child,
+.card > .section-title-row:first-child {
+  margin: calc(-1 * var(--card-py)) calc(-1 * var(--card-px)) 1rem;
+  padding: 0.65rem var(--card-px);
+  border-radius: 7px 7px 0 0;
+  background: var(--accent);
+  color: var(--text);
+  font-weight: 700;
+}
+
+/* 見出しの前のアイコン（Views/Shared/_Icon.cshtml）。大きさは見出しの文字に合わせる */
+.title-icon {
+  display: inline-block;
+  width: 1.15em;
+  height: 1.15em;
+  margin-right: 0.45em;
+  vertical-align: -0.2em;
+}
+
+.title-icon svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* 枠の外の見出し（提出状況）はブラウンにする */
+.admin-section > h2 {
+  color: var(--brown);
+}
+
+/* フォントの太字は線が細めなので、ごく薄い縁取りで太字をはっきりさせる */
+.card > h1:first-child,
+.card > h2:first-child,
+.card > .section-title-row:first-child h2 {
+  font-weight: 700;
+  -webkit-text-stroke: 0.4px currentColor;
+}
+
+.card > h1:first-child {
+  font-size: 1.25rem;
+}
+
+.card > .section-title-row:first-child h2 {
+  color: var(--text);
+}
+
+/* ボタン */
+.btn {
+  display: inline-block;
+  padding: 0.55rem 1.6rem;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text);
+  text-decoration: none;
+  cursor: pointer;
+  line-height: 1.4;
+}
+
+.btn:hover {
+  background: var(--surface-hover);
+}
+
+.btn-primary {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: var(--on-primary);
+  font-weight: 700;
+}
+
+.btn-primary:hover {
+  border-color: var(--primary-hover);
+  background: var(--primary-hover);
+}
+
+/* 希望調査フォームの「確認」「送信」ボタン：大きめにし、下辺に差し色の線を付けてカレンダーの A・B ボタンと区別する */
+.btn-confirm {
+  min-width: 16rem;
+  padding: 0.7rem 2rem;
+  border-color: var(--confirm);
+  /* 下辺にボタンより少し濃い同系色を入れて、影のように立体的に見せる */
+  border-bottom: 4px solid var(--confirm-shadow);
+  background: var(--confirm);
+  color: var(--on-primary);
+  font-size: 1.1rem;
+  font-weight: 700;
+}
+
+.btn-confirm:hover {
+  border-color: var(--confirm-hover);
+  border-bottom-color: var(--confirm-shadow);
+  background: var(--confirm-hover);
+}
+
+.btn-small {
+  padding: 0.3rem 0.9rem;
+  font-size: 0.9rem;
+}
+
+.actions {
+  display: flex;
+  gap: 1rem;
+  align-items: center;
+  margin-top: 1.25rem;
+}
+
+.actions-center {
+  justify-content: center;
+}
+
+.actions-end {
+  justify-content: flex-end;
+}
+
+/* 左右の端に分けて置く（保存ボタンは右端） */
+.actions-between {
+  justify-content: space-between;
+}
+
+.actions-between > :last-child {
+  margin-left: auto;
+}
+
+.inline-form {
+  display: inline;
+  margin: 0;
+}
+
+/* 右上のトースト。3秒で消える。メッセージはすべてこれで表示する */
+.toast {
+  position: fixed;
+  top: calc(var(--header-height) + 1rem);
+  right: 1.5rem;
+  z-index: 100;
+  max-width: 30rem;
+  padding: 0.9rem 1.2rem;
+  border-left: 4px solid var(--accent-2);
+  border-radius: 6px;
+  background: var(--success-bg);
+  color: var(--success-text);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.15);
+  font-weight: 700;
+  pointer-events: none;
+  animation: toast-in 0.3s ease-out, toast-out 0.4s ease-in 2.6s forwards;
+}
+
+/* 入力の誤りを知らせるトースト */
+.toast.toast-error {
+  border-left-color: var(--error-text);
+  background: var(--error-bg);
+  color: var(--error-text);
+}
+
+/* ログアウトのトーストは薄い赤地に赤い文字（送信完了の薄い緑と同じくらいの濃さ） */
+.toast.toast-logout {
+  border-left-color: #c0504d;
+  background: #f6e1e1;
+  color: #9e3434;
+}
+
+@keyframes toast-in {
+  from { opacity: 0; transform: translateY(-0.5rem); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes toast-out {
+  to { opacity: 0; visibility: hidden; }
+}
+
+.field-error {
+  color: var(--error-text);
+  margin: 0.5rem 0 0;
+}
+
+/* 入力欄 */
+.field-label {
+  display: block;
+  font-weight: 700;
+  margin: 1rem 0 0.4rem;
+}
+
+.field-label:first-of-type {
+  margin-top: 0;
+}
+
+.text-input {
+  padding: 0.55rem 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+#password,
+.email-field {
+  width: 100%;
+  max-width: 28rem;
+}
+
+.text-area {
+  width: 100%;
+  padding: 0.6rem 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  resize: vertical;
+}
+
+/* ホーム・管理者ログイン・管理者ページ：2 つの枠を左右に並べる。狭い画面では上下にする */
+.side-panels {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 1.5rem;
+  align-items: stretch;
+  margin-bottom: 1.5rem;
+}
+
+.side-panels > .card {
+  min-width: 0;
+  margin-bottom: 0;
+}
+
+/* ホームと管理者ログインは、ログイン：お知らせ = 4：6。
+   高さはそろえず、ログインは中身の高さのまま、お知らせは文面の量に合わせて伸び縮みする */
+.side-panels.login-panels {
+  grid-template-columns: 2fr 3fr;
+  align-items: start;
+}
+
+/* ノートPC程度の画面では、文字の大きさは変えずに中央の幅を 70% → 80% に広げ、余白を詰めて、
+   左右の並びと割合を保つ。ヘッダーの中身も .page と同じ幅・余白にして、タイトルの左端をそろえたままにする */
+@media (max-width: 1440px) {
+  .page,
+  .header-inner,
+  .header-nav {
+    width: 80%;
+    padding-left: 1.5rem;
+    padding-right: 1.5rem;
+  }
+
+  .side-panels {
+    gap: 1rem;
+  }
+
+  .side-panels > .card {
+    --card-py: 1rem;
+    --card-px: 1.1rem;
+  }
+}
+
+/* ブラウザを画面の半分ほどまで狭くしたときだけ上下に並べる（ノートPCの全画面では左右のまま） */
+@media (max-width: 960px) {
+  .side-panels,
+  .side-panels.login-panels {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* ログインの枠：お知らせの枠と高さがそろっても、ボタンは枠の右下に置く */
+.login-card {
+  display: flex;
+  flex-direction: column;
+}
+
+.login-card form {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+}
+
+.login-card .actions {
+  margin-top: auto;
+  padding-top: 1.25rem;
+}
+
+/* ログインの入力欄は枠の幅いっぱいにして、右端を「パスワード変更」「ログイン」の右端とそろえる
+   （画面の幅や倍率を変えてもそろうよう、最大幅を付けず、余白と枠線も幅に含める） */
+.login-card #password,
+.login-card .email-field {
+  max-width: none;
+  box-sizing: border-box;
+}
+
+/* ログインボタンの左隣の「管理者ログイン」は、下線付きの小さな文字リンク */
+.admin-link {
+  color: var(--link);
+  font-size: 0.9rem;
+  text-decoration: underline;
+}
+
+/* 管理者ログインの「パスワード変更」はボタンだが、見た目は「管理者ログイン」のリンクと同じにする */
+button.admin-link {
+  padding: 0;
+  border: none;
+  background: none;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+/* 連絡先のモーダル：編集のモーダルより小さめ */
+.staff-dialog.contact-dialog {
+  width: min(32rem, calc(100vw - 2rem));
+}
+
+.contact-dialog p {
+  margin: 0;
+}
+
+/* 連絡先：担当（左）とメールアドレス（右）を 1 行に並べる */
+.contact-list {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 0.4rem 1.5rem;
+  margin: 1rem 0 0.4rem;
+}
+
+.contact-list dt {
+  font-weight: 700;
+}
+
+.contact-list dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.contact-note {
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.notice-body {
+  white-space: pre-wrap;
+}
+
+/* ホーム・管理者ログインのお知らせの枠は、中身と枠の間を広めに取る（黄色い見出しの帯は枠いっぱいのまま） */
+.card.notice {
+  --card-py: 2.2rem;
+  --card-px: 2rem;
+}
+
+/* 見出しの帯と本文の間も広めに */
+.card.notice > h2:first-child {
+  margin-bottom: 1.6rem;
+}
+
+/* 希望調査フォーム */
+/* 対象期間は帯で目立たせる */
+.period {
+  margin: 0 0 1.25rem;
+  padding: 0.7rem 1.2rem;
+  border: 1px solid var(--period-edge);
+  border-left: 6px solid var(--period-border);
+  border-radius: 4px;
+  background: var(--period-bg);
+  font-size: 1.15rem;
+  font-weight: 700;
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 2.5rem;
+}
+
+.period .deadline {
+  color: var(--deadline);
+}
+
+/* 「入れるシフト：□昼 □準夜 □夜」を枠なしの1行に */
+.pattern {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2rem;
+  margin: 0 0 1rem;
+  padding: 0;
+  border: none;
+}
+
+.pattern legend {
+  float: left;
+  margin-right: -1rem;
+  padding: 0;
+  font-size: 1.1rem;
+  font-weight: 700;
+}
+
+.radio {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 1.1rem;
+  cursor: pointer;
+}
+
+.radio input {
+  width: 1.2rem;
+  height: 1.2rem;
+}
+
+.help {
+  color: var(--muted);
+}
+
+/* この期に提出済みのとき、前回の内容を表示していることを知らせる帯 */
+.previous-note {
+  margin: 0 0 1rem;
+  padding: .6rem .9rem;
+  border: 1px solid var(--border);
+  border-left: 4px solid var(--primary);
+  border-radius: 6px;
+  background: var(--success-bg);
+  color: var(--success-text);
+}
+
+/* 月をまたぐ場合は上下に並べる */
+.month {
+  margin-bottom: 2rem;
+}
+
+.calendar {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+
+.calendar th {
+  padding: 0.4rem;
+  background: #eeece8;
+  border: 1px solid var(--cal-border);
+  font-weight: 700;
+}
+
+.calendar td {
+  height: 5.5rem;
+  padding: 0.35rem;
+  border: 1px solid var(--cal-border);
+  vertical-align: top;
+}
+
+/* 日曜・祝日はピンク、土曜は水色 */
+.calendar .sun {
+  color: var(--sun);
+  background: var(--sun-bg);
+}
+
+.calendar .sat {
+  color: var(--sat);
+  background: var(--sat-bg);
+}
+
+.calendar td.empty {
+  background: #fafafa;
+}
+
+/* 受付期間外の日は表示のみ */
+.calendar td.out-of-period {
+  background: #f2f2f2;
+}
+
+.calendar td.out-of-period .day-num {
+  color: #b0b0b0;
+}
+
+.day-num {
+  display: block;
+  font-weight: 700;
+  margin-bottom: 0.3rem;
+}
+
+.shift-buttons {
+  display: flex;
+  gap: 0.4rem;
+}
+
+.shift-btn {
+  flex: 1;
+  min-width: 0;
+  padding: 0.45rem 0;
+  border: 2px solid var(--cal-btn);
+  border-radius: 6px;
+  /* 入れる日は色で塗る（白だと入れない日と紛らわしいため） */
+  background: var(--cal-btn);
+  color: #ffffff;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.shift-btn:hover {
+  border-color: var(--cal-btn-hover);
+  background: var(--cal-btn-hover);
+}
+
+/* 一度押すと点線のグレーで薄く表示（シフトに入れない） */
+.shift-btn.is-off {
+  border: 2px dashed var(--off-border);
+  background: #ffffff;
+  color: var(--off-text);
+}
+
+.shift-btn.is-off:hover {
+  border-color: var(--off-border);
+  background: #f7f7f7;
+}
+
+/* 締切後の表示のみのカレンダー：押せないが、色は入力中と同じにする */
+.is-readonly .shift-btn:disabled {
+  cursor: default;
+  opacity: 1;
+}
+
+.is-readonly .shift-btn:not(.is-off):disabled,
+.is-readonly .shift-btn:not(.is-off):disabled:hover {
+  border-color: var(--cal-btn);
+  background: var(--cal-btn);
+}
+
+.is-readonly .shift-btn.is-off:disabled:hover {
+  background: #ffffff;
+}
+
+/* 「入れるシフト」でチェックしていないシフトのボタンは表示しない */
+.shift-btn[hidden] {
+  display: none;
+}
+
+/* 確認ページ・管理者ページの表 */
+.summary {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 0.4rem 1.5rem;
+  margin: 0 0 1.25rem;
+}
+
+.summary dt {
+  font-weight: 700;
+}
+
+.summary dd {
+  margin: 0;
+}
+
+.confirm-table {
+  border-collapse: collapse;
+  min-width: 24rem;
+}
+
+.confirm-table th,
+.confirm-table td {
+  padding: 0.45rem 1rem;
+  border: 1px solid var(--border);
+  text-align: left;
+}
+
+.confirm-table th {
+  background: var(--surface);
+}
+
+.confirm-table .mark {
+  color: var(--error-text);
+  font-weight: 700;
+}
+
+/* 確認ページは中央に寄せる */
+/* 白い枠は少し広めにし、表はこれまでの幅のまま中央に置いて左右に余白を残す */
+.confirm-page {
+  max-width: 46rem;
+  margin: 0 auto;
+}
+
+.confirm-page h1,
+.confirm-note {
+  text-align: center;
+}
+
+.confirm-page .summary {
+  grid-template-columns: max-content max-content;
+  justify-content: center;
+}
+
+.confirm-page .muted {
+  text-align: center;
+}
+
+.confirm-page .confirm-table {
+  width: 36.875rem;
+  max-width: 100%;
+  min-width: 0;
+  margin: 0 auto;
+}
+
+.confirm-page .confirm-table th,
+.confirm-page .confirm-table td {
+  text-align: center;
+}
+
+/* 「戻る」と「送信」は同じ大きさにして、左右に離す */
+.confirm-actions {
+  gap: 3rem;
+}
+
+.confirm-actions .btn-confirm {
+  min-width: 12rem;
+  text-align: center;
+}
+
+/* 「戻る」は背景のクリーム色と見分けがつく、薄いブラウン寄りの色 */
+.btn.btn-back {
+  border-color: var(--back-edge);
+  border-bottom-color: var(--back-shadow);
+  background: var(--back-bg);
+  color: var(--text);
+}
+
+.btn.btn-back:hover {
+  border-color: var(--back-edge);
+  border-bottom-color: var(--back-shadow);
+  background: var(--back-bg-hover);
+}
+
+.confirm-page .confirm-table .mark {
+  font-size: 1.15rem;
+}
+
+.confirm-table tr.sun td:first-child {
+  background: var(--sun-bg);
+  color: var(--sun);
+}
+
+.confirm-table tr.sat td:first-child {
+  background: var(--sat-bg);
+  color: var(--sat);
+}
+
+/* 管理者ページ */
+/* 受付期間の現在の設定（タイトル行の下に 1 行で） */
+.current-period {
+  margin: 0 0 1rem;
+  font-size: 0.9rem;
+}
+
+/* ページのタイトル（h1）の行。右端にボタンを置く（管理者ページの「シフト希望を提出」など） */
+.page-title-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+  margin-bottom: 1rem;
+}
+
+.page-title-row h1 {
+  margin: 0;
+}
+
+.page-title-row form {
+  margin: 0;
+}
+
+/* 管理者ページの「シフト希望を提出」「データベース管理」と、ほかのページの「管理者ページへ戻る」は同じ大きさにする */
+.btn-confirm.btn-shift-request {
+  min-width: 12rem;
+  padding: 0.55rem 1rem;
+  font-size: 1rem;
+  text-align: center;
+}
+
+/* 管理者ページ：左にお知らせ、右に受付期間。高さはそろえず、それぞれ中身の高さにする */
+.side-panels.admin-panels {
+  align-items: start;
+}
+
+/* 管理者ページの右列（受付期間） */
+.admin-period-col {
+  min-width: 0;
+}
+
+.admin-period-col > .card {
+  margin-bottom: 0;
+}
+
+/* タイトル行の右端に、同じ大きさのボタンを横に並べる */
+.title-actions {
+  display: flex;
+  gap: 0.75rem;
+}
+
+/* セクションのタイトルと、その右の余白の中央に置く説明 */
+.section-title-row {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 0.5rem 0;
+  margin-bottom: 0.75rem;
+}
+
+.section-title-row h2 {
+  margin: 0;
+}
+
+.section-title-row .title-row-end {
+  margin-left: auto;
+}
+
+.section-title-row p {
+  flex: 1;
+  margin: 0;
+  padding: 0 1rem;
+  font-size: 0.9rem;
+  text-align: center;
+}
+
+/* 受付期間の入力欄：左に見出し、右に入力欄の 3 行（運転期・提出締切・受付期間） */
+.period-grid {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  align-items: center;
+  gap: 0.75rem 0.75rem;
+}
+
+.period-label {
+  font-weight: 700;
+}
+
+.period-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem 0.4rem;
+}
+
+/* 開始日～終了日が 1 行に収まるよう、日付欄は少し細めにする */
+.period-controls input[type="date"] {
+  width: 9.75rem;
+  padding-left: 0.5rem;
+  padding-right: 0.5rem;
+}
+
+.period-buttons {
+  display: flex;
+  gap: 0.75rem;
+}
+
+/* 受付期間の下の行：左に受付状況、右に「募集を開始」（赤）と「募集を停止」（グレー） */
+.recruit-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-top: 1.25rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--border);
+}
+
+.recruit-row form {
+  margin: 0;
+}
+
+.recruit-status {
+  display: inline-block;
+  padding: 0.3rem 0.9rem;
+  border-radius: 999px;
+  font-weight: 700;
+}
+
+.recruit-status.is-open {
+  background: var(--success-bg);
+  color: var(--success-text);
+  border: 1px solid var(--success-text);
+}
+
+.recruit-status.is-stopped {
+  background: #ecebe9;
+  color: #6f6a65;
+  border: 1px solid #b9b4ae;
+}
+
+.recruit-status.is-closed {
+  background: var(--error-bg);
+  color: var(--error-text);
+  border: 1px solid var(--error-text);
+}
+
+.btn.btn-stop {
+  border-color: #8f8a85;
+  border-bottom: 3px solid #6f6a65;
+  background: #9a948e;
+  color: #fff;
+}
+
+.btn.btn-stop:hover {
+  border-color: #807b76;
+  border-bottom-color: #6f6a65;
+  background: #8a847e;
+}
+
+/* 押せないとき（募集中の「募集を開始」、停止中の「募集を停止」）は薄くする */
+.recruit-row .btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+/* 大きさをそろえるボタン（期間を保存・お知らせを保存・モーダルのボタンなど） */
+.btn-fixed {
+  min-width: 7.5rem;
+  padding-left: 1rem;
+  padding-right: 1rem;
+  text-align: center;
+}
+
+/* お知らせの装飾 */
+.text-red {
+  color: var(--deadline);
+}
+
+/* WordPress の入力画面のように、上にツールバーが付いた 1 つの枠の編集欄 */
+.rich-editor {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: #ffffff;
+  overflow: hidden;
+}
+
+.rich-editor:focus-within {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 2px var(--primary-tint);
+}
+
+.editor-toolbar {
+  display: flex;
+  gap: 0.25rem;
+  padding: 0.35rem 0.5rem;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.tool-btn {
+  width: 2rem;
+  height: 2rem;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text);
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: 1.05rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.tool-btn:hover {
+  border-color: var(--border);
+  background: #ffffff;
+}
+
+/* カーソル位置の文字がその装飾になっているときは押された見た目にする */
+.tool-btn[aria-pressed="true"] {
+  border-color: var(--base-mid);
+  background: var(--primary-tint);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.12);
+}
+
+.tool-bold {
+  font-weight: 700;
+}
+
+.tool-underline {
+  text-decoration: underline;
+}
+
+/* 文字色ボタン：「A」の下に赤い帯 */
+.tool-red {
+  font-weight: 700;
+  text-decoration: underline;
+  text-decoration-color: var(--deadline);
+  text-decoration-thickness: 3px;
+  text-underline-offset: 3px;
+}
+
+/* 太字・赤字・下線がその場で見える編集欄 */
+.notice-editor {
+  min-height: 9rem;
+  padding: 0.6rem 0.75rem;
+  outline: none;
+}
+
+/* 提出状況は枠なしで、表を広く使う */
+.admin-section {
+  margin-bottom: 1.5rem;
+}
+
+.table-scroll {
+  overflow-x: auto;
+}
+
+/* データベース管理の表：カーソルのある行に色を付けて、どの行か分かりやすくする */
+.staff-table tbody tr:hover td {
+  background: var(--period-bg);
+}
+
+/* 表の見出しの行。右端に「新規登録」 */
+.table-title-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+  margin-bottom: 0.75rem;
+}
+
+.table-title-row h2 {
+  margin: 0;
+}
+
+.staff-table .edit-col {
+  text-align: center;
+}
+
+/* 配分対象外（編集モーダルで「シフト配分に含めない」にした職員）の行はグレーにする。編集などのボタンはそのまま使える */
+.staff-table tbody tr.is-excluded td {
+  background: #ecebe9;
+  color: #9a948e;
+}
+
+.staff-table tbody tr.is-excluded:hover td {
+  background: #e2e0dd;
+}
+
+/* 編集のモーダル */
+.staff-dialog {
+  width: min(40rem, calc(100vw - 2rem));
+  padding: 1.5rem 1.75rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--panel-bg);
+  color: var(--text);
+  box-shadow: 0 10px 30px rgba(58, 42, 32, 0.25);
+}
+
+/* データベース管理の編集・新規登録のモーダル：幅は 40rem を基本に、中身（確認画面で長いメールアドレスを
+   変更前・変更後に並べたときなど）に合わせて広げる。画面の幅は超えない（超えそうなときは表の文字を折り返す） */
+#staff-dialog {
+  width: fit-content;
+  min-width: min(40rem, calc(100vw - 2rem));
+  max-width: calc(100vw - 2rem);
+}
+
+/* 説明文は幅を決める元にしない（1 行の長さでモーダルが広がらないよう、決まった幅の中で折り返す） */
+#staff-dialog p {
+  contain: inline-size;
+}
+
+/* 項目名の列の width: 1% は、中身に合わせて幅を決めるこのモーダルでは表を必要以上に広げるので使わない */
+#staff-dialog .staff-confirm-table td:first-child {
+  width: auto;
+}
+
+.staff-dialog::backdrop {
+  background: rgba(58, 42, 32, 0.45);
+}
+
+.staff-dialog h2 {
+  margin: 0 0 1rem;
+  color: var(--brown);
+}
+
+.staff-fields {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  align-items: start;
+  gap: 0.85rem 1rem;
+}
+
+.staff-fields .field-label {
+  margin: 0;
+  padding-top: 0.45rem;
+  font-weight: 700;
+}
+
+.staff-fields .text-input {
+  width: 100%;
+  box-sizing: border-box;
+}
+
+/* 赤のボタン（ユーザーの削除） */
+.btn.btn-danger {
+  border-color: #b8433a;
+  border-bottom: 3px solid #8c2f28;
+  background: #c94c42;
+  color: #fff;
+}
+
+.btn.btn-danger:hover {
+  border-color: #a63b33;
+  border-bottom-color: #8c2f28;
+  background: #b5433a;
+}
+
+/* モーダルの下端のボタン：左下に削除、右下にキャンセル・確認 */
+.dialog-actions {
+  justify-content: flex-end;
+}
+
+.dialog-actions .btn-danger,
+.dialog-actions .link-danger {
+  margin-right: auto;
+}
+
+/* 目立たせない赤の文字リンク（このユーザーを削除・パスワードリセット）。
+   ログイン欄の「パスワード変更」と同じ下線付きの文字で、色だけ赤にする */
+button.link-danger {
+  padding: 0;
+  border: none;
+  background: none;
+  color: #c94c42;
+  font-family: inherit;
+  font-size: 0.9rem;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+button.link-danger:hover {
+  color: #8c2f28;
+}
+
+button.link-danger[hidden] {
+  display: none;
+}
+
+.dialog-actions .btn[hidden] {
+  display: none;
+}
+
+/* 初期パスワードの欄は、一般 → 管理者にするときだけ出す（.field-label の display より hidden を優先） */
+.staff-fields .initial-pw[hidden] {
+  display: none;
+}
+
+/* Status の A・B のチェックボックス */
+.status-checks {
+  display: flex;
+  gap: 1.75rem;
+  padding-top: 0.4rem;
+}
+
+.status-checks .check {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.status-checks input {
+  width: 1.15rem;
+  height: 1.15rem;
+  margin: 0;
+}
+
+.readonly-value {
+  display: inline-block;
+  padding-top: 0.45rem;
+  font-weight: 700;
+}
+
+.field-note {
+  margin: 0.3rem 0 0;
+  font-size: 0.85rem;
+}
+
+.staff-confirm-table {
+  width: 100%;
+  margin-bottom: 0.75rem;
+}
+
+/* 画面が狭いときは、メールアドレスなども途中で折り返して横スクロールを出さない */
+.staff-confirm-table td {
+  overflow-wrap: anywhere;
+}
+
+.staff-confirm-table td:first-child {
+  width: 1%;
+  white-space: nowrap;
+  font-weight: 700;
+}
+
+/* 確認画面で、変更した項目の行に色を付ける */
+.staff-confirm-table tr.is-changed td {
+  background: var(--period-bg);
+}
+
+/* 提出状況の白い枠。中の文面や表の上下に余計な余白を付けない */
+.status-box {
+  margin-bottom: 0;
+}
+
+/* 薄いブラウンのボタン（過去の記録を見る）。「戻る」ボタンと同じ色 */
+.btn.btn-brown {
+  background: var(--back-bg);
+  border-color: var(--back-edge);
+  color: var(--text);
+  font-weight: 700;
+}
+
+.btn.btn-brown:hover {
+  background: var(--back-bg-hover);
+  border-color: var(--back-edge);
+}
+
+/* 「過去の記録を見る」のモーダル（年・期を選ぶだけなので幅を狭く） */
+.history-dialog {
+  width: min(26rem, calc(100vw - 2rem));
+}
+
+.history-dialog h2 {
+  margin-top: 0;
+}
+
+.history-dialog .period-controls {
+  display: flex;
+  gap: .75rem;
+  margin: 1rem 0 1.5rem;
+}
+
+.status-box > p {
+  margin: 0;
+}
+
+.requests-table {
+  width: 100%;
+}
+
+.requests-table th,
+.requests-table td {
+  padding: 0.45rem 0.7rem;
+}
+
+.requests-table th {
+  text-align: center;
+}
+
+/* 氏名・メールアドレス・シフト・送信日時は改行せず内容の幅だけ取り（メールアドレスは一番長い行に合わせる）、
+   残りの幅はすべて入れない日に回す */
+.requests-table .nowrap {
+  width: 1%;
+}
+
+.requests-table .days-col {
+  width: auto;
+}
+
+.nowrap {
+  white-space: nowrap;
+}
+
+/* ---- 縦長の画面（タブレットの縦向き・スマホ） ----
+   横長の画面（PC）は上のまま。縦長の画面では中央 7～8 割に絞らず、画面の幅をほぼ使う */
+@media (orientation: portrait) and (max-width: 1100px) {
+  .page,
+  .header-inner,
+  .header-nav {
+    width: 94%;
+  }
+}
+
+/* スマホ（幅 640px まで）：ヘッダー・余白・カレンダーを詰め、ボタンを押しやすい大きさにする */
+@media (max-width: 640px) {
+  :root {
+    --header-height: 6.6rem;
+    --header-band-height: 3.25rem;
+  }
+
+  .site-header {
+    padding-bottom: 0.5rem;
+  }
+
+  .page,
+  .header-inner,
+  .header-nav {
+    width: 100%;
+  }
+
+  /* 帯の上のボタンは小さめにして、3 つを 1 行に収める */
+  .header-nav {
+    justify-content: center;
+    gap: 0.4rem;
+    padding: 0.4rem 0.75rem;
+  }
+
+  .nav-btn {
+    gap: 0.3rem;
+    padding: 0.25rem 0.75rem;
+    font-size: 0.8rem;
+  }
+
+  .page {
+    padding: 1.25rem 0.75rem 2.5rem;
+  }
+
+  .header-inner {
+    gap: 0.5rem;
+    padding: 0 0.75rem;
+  }
+
+  .site-title {
+    font-size: 1rem;
+    letter-spacing: 0;
+  }
+
+  .site-mark {
+    margin-right: 0.35rem;
+    font-size: 1.4rem;
+    -webkit-text-stroke: 1px currentColor;
+  }
+
+  /* 氏名とログアウトだけを残す（メールアドレスは隠す）。氏名が長ければ「…」で切る */
+  .header-user {
+    gap: 0.35rem;
+  }
+
+  .user-icon {
+    display: none;
+  }
+
+  .user-email {
+    display: none;
+  }
+
+  .user-name {
+    overflow: hidden;
+    font-size: 0.85rem;
+    text-overflow: ellipsis;
+  }
+
+  .btn.btn-header {
+    margin-left: 0.25rem;
+    padding: 0.25rem 0.7rem;
+    font-size: 0.8rem;
+  }
+
+  .toast {
+    left: 0.75rem;
+    right: 0.75rem;
+    max-width: none;
+  }
+
+  h1 {
+    font-size: 1.35rem;
+  }
+
+  .card {
+    --card-py: 1rem;
+    --card-px: 1rem;
+  }
+
+  /* タイトルと右のボタンは、入りきらなければ折り返す */
+  .page-title-row,
+  .table-title-row {
+    flex-wrap: wrap;
+  }
+
+  .title-actions {
+    flex-wrap: wrap;
+    gap: 0.5rem;
+  }
+
+  /* タイトル行の右のボタン（データベース管理・シフト希望を提出など）は、タイトルの下に横並びで等分する */
+  .page-title-row .title-actions {
+    width: 100%;
+  }
+
+  .page-title-row .title-actions > *,
+  .page-title-row .title-actions form .btn {
+    flex: 1 1 0;
+    width: 100%;
+  }
+
+  .page-title-row .btn-confirm.btn-shift-request {
+    padding: 0.55rem 0.4rem;
+    font-size: 0.95rem;
+  }
+
+  .btn-confirm,
+  .btn-confirm.btn-shift-request {
+    min-width: 0;
+  }
+
+  .confirm-actions {
+    gap: 1rem;
+  }
+
+  /* 「戻る」と「送信」は同じ幅で等分する */
+  .confirm-actions > * {
+    flex: 1 1 50%;
+    min-width: 0;
+  }
+
+  .confirm-actions .btn-confirm {
+    padding-left: 0.5rem;
+    padding-right: 0.5rem;
+  }
+
+  /* 確認画面の表：左右の余白を詰め、日付は 1 行に収める（日付の列は文字の幅、A・B の列は残りを等分） */
+  .confirm-page .confirm-table {
+    width: 100%;
+  }
+
+  .confirm-page .confirm-table th,
+  .confirm-page .confirm-table td {
+    padding: 0.4rem 0.3rem;
+  }
+
+  .confirm-page .confirm-table td:first-child,
+  .confirm-page .confirm-table th:first-child {
+    width: 1%;
+    padding-left: 0.6rem;
+    padding-right: 0.6rem;
+    white-space: nowrap;
+  }
+
+  .confirm-page .card {
+    --card-px: 0.75rem;
+  }
+
+  .confirm-actions .btn-confirm {
+    width: 100%;
+    min-width: 0;
+  }
+
+  /* 対象期間の帯 */
+  .period {
+    padding: 0.6rem 0.8rem;
+    font-size: 1rem;
+  }
+
+  .pattern {
+    gap: 0.5rem 1.25rem;
+  }
+
+  .pattern legend {
+    float: none;
+    width: 100%;
+    margin: 0 0 0.25rem;
+  }
+
+  /* カレンダー：マスの余白を詰め、昼・準夜・夜のボタンを上下に並べて押しやすい大きさにする */
+  .calendar th {
+    padding: 0.3rem 0;
+    font-size: 0.85rem;
+  }
+
+  .calendar td {
+    height: auto;
+    padding: 0.2rem;
+  }
+
+  .day-num {
+    margin-bottom: 0.2rem;
+    font-size: 0.85rem;
+    text-align: center;
+  }
+
+  .shift-buttons {
+    flex-direction: column;
+    gap: 0.25rem;
+  }
+
+  .shift-btn {
+    min-height: 2.1rem;
+    padding: 0;
+  }
+
+  /* 受付期間の入力欄など、横に並んだ入力欄は折り返す */
+  .period-controls {
+    flex-wrap: wrap;
+  }
+
+  .staff-dialog {
+    padding: 1.25rem 1rem;
+  }
+
+  /* 編集モーダルの下のボタン：「このユーザーを削除」は 1 行使い、キャンセル・確認はその下に等分で並べる */
+  .dialog-actions {
+    flex-wrap: wrap;
+    gap: 0.6rem;
+  }
+
+  .dialog-actions .btn-danger,
+  .dialog-actions .link-danger {
+    flex: 1 0 100%;
+    margin-right: 0;
+    text-align: left;
+  }
+
+  .dialog-actions .btn-fixed {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+
+  /* 「Aシフト」「Bシフト」の文字は途中で折り返さない */
+  .status-checks .check {
+    white-space: nowrap;
+  }
+
+  /* モーダルの確認表は、モーダルの幅に収める */
+  .staff-confirm-table {
+    width: 100%;
+    min-width: 0;
+  }
+
+  /* 確認画面の氏名・対象期間などは、長ければ折り返す */
+  .summary,
+  .confirm-page .summary {
+    grid-template-columns: max-content minmax(0, 1fr);
+    gap: 0.4rem 1rem;
+  }
+
+  .summary dd {
+    overflow-wrap: anywhere;
+  }
+}

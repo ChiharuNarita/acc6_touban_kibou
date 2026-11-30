@@ -1,0 +1,13 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "acc6-form",
+      "runtimeExecutable": "dotnet",
+      "runtimeArgs": ["run", "--project", "C:/Users/chiha/OneDrive/デスクトップ/acc6_touban_kibou/acc6_touban_kibou", "--no-launch-profile", "--property:OutDir=C:/Users/chiha/AppData/Local/Temp/claude/acc6-form-preview/", "--", "--urls", "http://localhost:5232", "--environment", "Development"],
+      "port": 5232,
+      "url": "http://localhost:5232",
+      "autoPort": false
+    }
+  ]
+}

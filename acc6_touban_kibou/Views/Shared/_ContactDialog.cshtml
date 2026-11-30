@@ -1,0 +1,13 @@
+@* 連絡先のモーダル。_Layout.cshtml で全画面に 1 つだけ置き、ヘッダーの「連絡先」（.contact-open）から開く *@
+<dialog id="contact-dialog" class="staff-dialog contact-dialog" aria-labelledby="contact-dialog-title">
+    <h2 id="contact-dialog-title"><partial name="_Icon" model="@("phone")" />連絡先</h2>
+    <p>不具合やご要望は下記までご連絡ください。</p>
+    <dl class="contact-list">
+        <dt>制御チーム</dt>
+        <dd>blcontrol-req(at)ml.post.kek.jp</dd>
+    </dl>
+    <p class="contact-note">※ (at) を @@ に置き換えてください。</p>
+    <div class="actions actions-end">
+        <button type="button" class="btn btn-fixed" data-action="close">閉じる</button>
+    </div>
+</dialog>

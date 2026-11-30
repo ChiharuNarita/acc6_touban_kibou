@@ -1,0 +1,71 @@
+﻿@{
+    // ログイン中のユーザー（ログイン後のページで ViewData["User"] に入れる）。ログアウト先は ViewData["LogoutController"] で切り替える
+    var user = ViewData["User"] as UserInfo;
+    // 「使い方」で開くマニュアル：管理者としてログイン中は管理者マニュアル、それ以外（ログイン前・一般）は使い方マニュアル
+    var manual = Context.Session.GetString(SessionKeys.AdminEmail) != null
+        ? "~/docs/PFtoubanKibou_admin_manual.pdf"
+        : "~/docs/PFtoubanKibou_manual.pdf";
+}
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>@ViewData["Title"] - 運転当番希望調査</title>
+    @* ファビコン（元画像は 運転当番割り振り\PFtouban_fabicon.png） *@
+    <link rel="icon" href="~/favicon.ico" asp-append-version="true" sizes="16x16 32x32 48x48" />
+    <link rel="icon" type="image/png" href="~/favicon-32.png" asp-append-version="true" sizes="32x32" />
+    <link rel="icon" type="image/png" href="~/favicon-192.png" asp-append-version="true" sizes="192x192" />
+    <link rel="apple-touch-icon" href="~/apple-touch-icon.png" asp-append-version="true" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=BIZ+UDPGothic:wght@400;700&display=swap" />
+    <link rel="stylesheet" href="~/css/site.css" asp-append-version="true" />
+</head>
+<body>
+    <header class="site-header">
+        @* ブラウンの帯の上の行：使い方（マニュアルの PDF を別タブで開く）・パスワード変更（ログイン中だけ）・連絡先。
+           タブの名前は PDF の文書タイトル「運転当番希望フォーム マニュアル」（管理者マニュアルも同じ） *@
+        <nav class="header-nav" aria-label="サイトのメニュー">
+            <a class="nav-btn" href="@Url.Content(manual)" target="_blank" rel="noopener"><partial name="_Icon" model="@("help")" />使い方</a>
+            @if (user != null)
+            {
+                <button type="button" class="nav-btn pw-open"><partial name="_Icon" model="@("key")" />パスワード変更</button>
+            }
+            <button type="button" class="nav-btn contact-open"><partial name="_Icon" model="@("phone")" />連絡先</button>
+        </nav>
+        @* 背景は画面いっぱい、中身は下のコンテンツと同じ左右の端にそろえる *@
+        <div class="header-inner">
+            <a class="site-title" asp-controller="Home" asp-action="Index"><span class="site-mark">加速器6系</span>運転当番希望調査</a>
+            @if (user != null)
+            {
+                <div class="header-user">
+                    <span class="user-icon" aria-hidden="true">
+                        <svg viewBox="0 0 24 24" width="16" height="16"><circle cx="12" cy="8" r="4" fill="currentColor" /><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7" fill="currentColor" /></svg>
+                    </span>
+                    <span class="user-name">@(user.Name ?? "（氏名未登録）") さん</span>
+                    <span class="user-email">@user.Email</span>
+                    <a class="btn btn-small btn-header" asp-controller="@(ViewData["LogoutController"] as string ?? "Home")" asp-action="Logout">ログアウト</a>
+                </div>
+            }
+        </div>
+    </header>
+    @if (TempData["Toast"] is string toast)
+    {
+        @* 右上に3秒だけ表示するお知らせ（送信完了・ログアウトなど） *@
+        <div class="toast @(TempData["ToastStyle"] as string)" role="status">@toast</div>
+    }
+    <div class="page">
+        <main class="site-main">
+            @RenderBody()
+        </main>
+    </div>
+    @* パスワード変更のモーダルはどの画面からも開けるよう、ここで 1 つだけ置く（ログイン中はメールアドレスを入れておく） *@
+    <partial name="_PasswordDialog" model="@(user?.Email ?? "")" />
+    <script src="~/js/password-change.js" asp-append-version="true"></script>
+    @* 連絡先のモーダルも同じく、どの画面からも開けるようにここで 1 つだけ置く *@
+    <partial name="_ContactDialog" />
+    <script src="~/js/contact-dialog.js" asp-append-version="true"></script>
+    @await RenderSectionAsync("Scripts", required: false)
+</body>
+</html>

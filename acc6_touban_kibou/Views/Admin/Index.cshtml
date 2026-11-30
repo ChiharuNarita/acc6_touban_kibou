@@ -1,0 +1,244 @@
+@model AdminViewModel
+@{
+    ViewData["Title"] = "管理者ページ";
+    ViewData["User"] = Model.User;
+    ViewData["LogoutController"] = "Admin";
+}
+
+@* 「シフト希望を提出」は、ほかのページの「管理者ページへ戻る」と同じく、タイトル行の右端に置く。
+   「データベース管理」はその左隣に同じ大きさで並べる *@
+<div class="page-title-row">
+    <h1>管理者ページ</h1>
+    <div class="title-actions">
+        <a class="btn btn-confirm btn-shift-request" asp-controller="Admin" asp-action="Staff"><partial name="_Icon" model="@("database")" />データベース管理</a>
+        <form asp-controller="Admin" asp-action="ShiftForm" method="post">
+            <button type="submit" class="btn btn-confirm btn-shift-request"><partial name="_Icon" model="@("calendar")" />シフト希望を提出</button>
+        </form>
+    </div>
+</div>
+
+@* 左にお知らせ、右に受付期間を並べ、上端をそろえる（画面が狭いときは上下） *@
+<div class="side-panels admin-panels">
+<section class="card">
+    @* 保存ボタンは受付期間と同じくタイトル行の右端に置く *@
+    <div class="section-title-row">
+        <h2><partial name="_Icon" model="@("megaphone")" />お知らせ</h2>
+        <button type="submit" form="notice-form" class="btn btn-primary btn-fixed title-row-end">お知らせを保存</button>
+    </div>
+    <form id="notice-form" asp-controller="Admin" asp-action="SaveNotice" method="post">
+        @* WordPress の入力画面のように、ツールバーと編集欄を 1 つの枠にまとめる *@
+        <div class="rich-editor">
+            <div class="editor-toolbar" role="toolbar" aria-label="文字の装飾">
+                <button type="button" class="tool-btn tool-bold" data-format="bold" title="太字（Ctrl+B）" aria-label="太字" aria-pressed="false">B</button>
+                <button type="button" class="tool-btn tool-underline" data-format="underline" title="下線（Ctrl+U）" aria-label="下線" aria-pressed="false">U</button>
+                <button type="button" class="tool-btn tool-red" data-format="red" title="赤字" aria-label="赤字" aria-pressed="false">A</button>
+            </div>
+            @* ホームと同じ見た目で編集する。保存時に notice-editor.js が印付きの文字列にして hidden に入れる *@
+            <div id="notice-editor" class="notice-body notice-editor" contenteditable="true" role="textbox" aria-multiline="true"
+                 aria-label="お知らせの文面">@NoticeFormatter.ToHtml(Model.Settings.Notice)</div>
+        </div>
+        <input type="hidden" id="notice" name="notice" value="@Model.Settings.Notice" />
+    </form>
+</section>
+
+<div class="admin-period-col">
+<section class="card">
+    <div class="section-title-row">
+        <h2><partial name="_Icon" model="@("calendar")" />受付期間</h2>
+        @* ボタンはタイトル行の右端に置き、form 属性で下の入力欄のフォームを送信する *@
+        <div class="period-buttons title-row-end">
+            <button type="submit" form="period-form" class="btn btn-primary btn-fixed">期間を保存</button>
+        </div>
+    </div>
+    <p class="muted current-period">
+        現在の設定：
+        @if (Model.Settings.HasPeriod)
+        {
+            <strong>@Model.Settings.PeriodLabel （@DateText.FormatMonthDay(Model.Settings.PeriodStart!.Value) ～ @DateText.FormatMonthDay(Model.Settings.PeriodEnd!.Value)）</strong>
+            <span>／ 締切：</span>
+            <strong>@(Model.Settings.Deadline is DateTime dl ? DateText.FormatMonthDayTime(dl) : "なし")</strong>
+        }
+        else
+        {
+            <strong>未設定（募集を開始できません）</strong>
+        }
+    </p>
+    <form id="period-form" asp-controller="Admin" asp-action="SavePeriod" method="post" class="period-form">
+        @* 左に見出し、右に入力欄の 3 行（運転期・提出締切・受付期間） *@
+        <div class="period-grid">
+            @* 運転期（年＋期Ⅰ～Ⅲ）。toubanYYYY-N の YYYY と N にあたり、提出データはこの期で区別して保存する *@
+            <label class="period-label" for="periodYear">運転期</label>
+            <div class="period-controls">
+                <select id="periodYear" name="periodYear" class="text-input" required>
+                    <option value="">年を選択</option>
+                    @foreach (var y in Model.YearOptions)
+                    {
+                        <option value="@y" selected="@(Model.Settings.PeriodYear == y)">@(y)年</option>
+                    }
+                </select>
+                <select name="periodNo" class="text-input" required aria-label="期">
+                    <option value="">期を選択</option>
+                    @for (var n = 1; n <= PeriodText.MaxNo; n++)
+                    {
+                        <option value="@n" selected="@(Model.Settings.PeriodNo == n)">@(PeriodText.RomanNo(n))期</option>
+                    }
+                </select>
+            </div>
+
+            <label class="period-label" for="deadline">提出締切</label>
+            <div class="period-controls">
+                @* 時刻を空にすると締切日の 0:00 *@
+                <input type="date" id="deadline" name="deadline" class="text-input"
+                       value="@(Model.Settings.Deadline is DateTime d ? DateText.Iso(DateOnly.FromDateTime(d)) : "")" />
+                <input type="time" name="deadlineTime" class="text-input" aria-label="締切時刻"
+                       value="@(Model.Settings.Deadline is DateTime t ? t.ToString("HH:mm") : "")" />
+            </div>
+
+            <label class="period-label" for="start">受付期間</label>
+            <div class="period-controls">
+                <input type="date" id="start" name="start" class="text-input" required aria-label="開始日"
+                       value="@(Model.Settings.PeriodStart is DateOnly s ? DateText.Iso(s) : "")" />
+                <span>～</span>
+                <input type="date" name="end" class="text-input" required aria-label="終了日"
+                       value="@(Model.Settings.PeriodEnd is DateOnly e ? DateText.Iso(e) : "")" />
+            </div>
+        </div>
+    </form>
+
+    @* 「期間を保存」は管理者ページに残すだけ。職員のフォームにカレンダーが出るのは「募集を開始」を押してから *@
+    @{
+        var closedByDeadline = Model.Settings.Deadline is DateTime dlNow && DateText.JapanNow() >= dlNow;
+        var (statusText, statusClass) =
+            !Model.Settings.IsAccepting ? ("停止中", "is-stopped")
+            : closedByDeadline ? ("締切済み", "is-closed")
+            : ("受付中", "is-open");
+    }
+    <div class="recruit-row">
+        <span class="recruit-status @statusClass">現在：@statusText</span>
+        <div class="period-buttons">
+            <form asp-controller="Admin" asp-action="OpenRecruitment" method="post">
+                <button type="submit" class="btn btn-danger btn-fixed" disabled="@(Model.Settings.IsAccepting || !Model.Settings.HasPeriod)">募集を開始</button>
+            </form>
+            <form asp-controller="Admin" asp-action="StopRecruitment" method="post">
+                <button type="submit" class="btn btn-stop btn-fixed" disabled="@(!Model.Settings.IsAccepting)">募集を停止</button>
+            </form>
+        </div>
+    </div>
+</section>
+</div>
+</div>
+
+<section class="admin-section">
+    @* 右端に「過去の記録を見る」（ブラウン）と「CSVで出力」（緑）。過去の期を表示しているときは「現在の期に戻る」も出す。
+       CSV は今表示している期の分だけを出力する *@
+    <div class="section-title-row">
+        <h2><partial name="_Icon" model="@("list")" />@(Model.IsHistory ? "過去の記録" : "提出状況")@(Model.ViewYear is int vy && Model.ViewNo is int vn ? $" （{PeriodText.FiscalLabel(vy, vn)} ・ {Model.Requests.Count}件）" : "")</h2>
+        <div class="title-actions title-row-end">
+            @if (Model.IsHistory)
+            {
+                <a class="btn btn-fixed" asp-controller="Admin" asp-action="Index">現在の期に戻る</a>
+            }
+            <button type="button" class="btn btn-brown history-open">過去の記録を見る</button>
+            @if (Model.ViewYear is int cy && Model.ViewNo is int cn && Model.RequestsError == null)
+            {
+                <button type="button" class="btn btn-primary csv-export"
+                        data-url="@Url.Action("ExportCsv", "Admin", new { year = cy, no = cn })"
+                        data-filename-base="@ShiftRequestStore.CsvFileBase(cy, cn)">CSVで出力</button>
+            }
+        </div>
+    </div>
+    @* 提出がないときの文面も、提出の表も、白い枠の中に表示する *@
+    <div class="card status-box">
+    @if (Model.RequestsError != null)
+    {
+        <p class="field-error">@Model.RequestsError</p>
+    }
+    else if (Model.IsHistory && Model.Requests.Count == 0)
+    {
+        <p class="muted">記録がありません。</p>
+    }
+    else if (!Model.Settings.HasPeriod && !Model.IsHistory)
+    {
+        <p class="muted">運転期と受付期間を設定すると、その期の提出状況が表示されます。</p>
+    }
+    else if (Model.Requests.Count == 0)
+    {
+        <p class="muted">まだ提出はありません。</p>
+    }
+    else
+    {
+        <div class="table-scroll">
+        <table class="confirm-table requests-table">
+            <thead>
+                <tr>
+                    <th class="nowrap">氏名</th>
+                    <th class="nowrap">メールアドレス</th>
+                    <th class="nowrap">シフト</th>
+                    <th class="days-col">入れない日</th>
+                    <th class="nowrap">最終送信日時</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var r in Model.Requests)
+                {
+                    @* 入れない日は 1 列にまとめ、シフトは名前で書く（例: 11/1昼,11/1夜,11/2準夜）。入れるシフトに選んでいないシフトは見ない *@
+                    var days = ShiftRequestStore.UnavailableTokens(r.UnavailableForShifts(), d => $"{d.Month}/{d.Day}", ShiftCodes.Name);
+                    <tr>
+                        <td class="nowrap">@r.Name</td>
+                        <td class="nowrap">@(r.Mail ?? "－")</td>
+                        <td class="nowrap">@DateText.PatternText(r.Shifts)</td>
+                        @* 「,」区切り。「,」だけでは折り返せないので、各「,」の後ろに折り返してよい位置（wbr）を入れる *@
+                        <td>
+                            @if (days.Count == 0)
+                            {
+                                @:なし
+                            }
+                            else
+                            {
+                                for (var i = 0; i < days.Count; i++)
+                                {
+                                    <text>@days[i]@(i < days.Count - 1 ? "," : "")<wbr /></text>
+                                }
+                            }
+                        </td>
+                        <td class="nowrap">@r.UpdateTime.ToString("yyyy/MM/dd HH:mm")</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+        </div>
+    }
+    </div>
+</section>
+
+@* 「過去の記録を見る」のモーダル：年と期を選んで「表示」で、この画面にその期の提出状況を出す *@
+<dialog id="history-dialog" class="staff-dialog history-dialog" aria-labelledby="history-dialog-title">
+    <form asp-controller="Admin" asp-action="Index" method="get">
+        <h2 id="history-dialog-title">過去の記録を見る</h2>
+        <p class="muted">表示する運転期を選んでください。</p>
+        <div class="period-controls">
+            <select name="year" class="text-input" required aria-label="年">
+                @foreach (var y in Model.HistoryYearOptions)
+                {
+                    <option value="@y" selected="@(Model.ViewYear == y)">@(y)年</option>
+                }
+            </select>
+            <select name="no" class="text-input" required aria-label="期">
+                @for (var n = 1; n <= PeriodText.MaxNo; n++)
+                {
+                    <option value="@n" selected="@(Model.ViewNo == n)">@(PeriodText.RomanNo(n))期</option>
+                }
+            </select>
+        </div>
+        <div class="actions actions-end">
+            <button type="button" class="btn btn-fixed" data-action="cancel">キャンセル</button>
+            <button type="submit" class="btn btn-primary btn-fixed">表示</button>
+        </div>
+    </form>
+</dialog>
+
+@section Scripts {
+    <script src="~/js/notice-editor.js" asp-append-version="true"></script>
+    <script src="~/js/history-dialog.js" asp-append-version="true"></script>
+    <script src="~/js/csv-export.js" asp-append-version="true"></script>
+}

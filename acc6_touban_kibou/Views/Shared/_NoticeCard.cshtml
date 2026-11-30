@@ -1,0 +1,13 @@
+@model string
+@* ホームと管理者ログインのページに出すお知らせ欄。文面は管理者ページで編集する *@
+<section class="card notice">
+    <h2><partial name="_Icon" model="@("megaphone")" />お知らせ</h2>
+    @if (string.IsNullOrWhiteSpace(Model))
+    {
+        <p class="muted">現在、お知らせはありません。</p>
+    }
+    else
+    {
+        <div class="notice-body">@NoticeFormatter.ToHtml(Model)</div>
+    }
+</section>

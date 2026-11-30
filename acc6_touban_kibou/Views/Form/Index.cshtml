@@ -1,0 +1,155 @@
+@model ShiftFormViewModel
+@{
+    ViewData["Title"] = "シフト希望調査";
+    ViewData["User"] = Model.User;
+    // 日曜・祝日はピンク、土曜は水色
+    string DayClass(DateOnly date) =>
+        date.DayOfWeek == DayOfWeek.Sunday || JapaneseHolidays.GetName(date) != null ? "sun"
+        : date.DayOfWeek == DayOfWeek.Saturday ? "sat"
+        : "";
+}
+
+<div class="page-title-row">
+    <h1>シフト希望調査</h1>
+    @if (Model.FromAdmin)
+    {
+        @* 管理者ページの「シフト希望を提出」から開いたときだけ、戻るリンクを出す *@
+        @* 大きさは管理者ページの「シフト希望を提出」とそろえる *@
+        <a class="btn btn-confirm btn-back btn-shift-request" asp-controller="Admin" asp-action="Index">管理者ページへ戻る</a>
+    }
+</div>
+
+@* 管理者が「募集を開始」するまで（停止中も）はカレンダーを出さない *@
+@if (!Model.Settings.IsAccepting)
+{
+    <div class="card">
+        <p>現在、シフト希望は募集していません。</p>
+    </div>
+}
+else
+{
+    <p class="period">
+        <span>対象期間 ： @PeriodText.FiscalLabel(Model.Settings.PeriodYear!.Value, Model.Settings.PeriodNo!.Value) （@DateText.Format(Model.Settings.PeriodStart!.Value) ～ @DateText.Format(Model.Settings.PeriodEnd!.Value)）</span>
+        @if (Model.Settings.Deadline is DateTime deadline)
+        {
+            <span class="deadline">提出締切：@DateText.FormatDateTime(deadline)</span>
+        }
+    </p>
+
+    var closed = Model.IsClosed;
+    @if (closed)
+    {
+        @* 締切の日時を過ぎたら、提出も修正もできない（提出済みなら、その内容を下に表示だけする） *@
+        <div class="card">
+            <p>提出締切を過ぎたため、@(Model.Settings.PeriodLabel)のシフト希望の受付は終了しました。</p>
+            @if (Model.PreviousSubmittedAt == null && Model.PreviousError == null)
+            {
+                <p>この期のシフト希望は提出されていません。</p>
+            }
+        </div>
+    }
+    @if (Model.PreviousSubmittedAt is DateTime previousAt)
+    {
+        @* この期に提出済みなら、前回の内容を入れて開いている *@
+        <p class="previous-note">
+            @if (closed)
+            {
+                @:@(previousAt.Month)月@(previousAt.Day)日 @previousAt.ToString("HH:mm") に提出したシフト希望です。締切を過ぎたため、修正はできません。
+            }
+            else
+            {
+                @:@(previousAt.Month)月@(previousAt.Day)日 @previousAt.ToString("HH:mm") にシフト希望を提出済みです。締切日までは修正して再提出できます。
+            }
+        </p>
+    }
+    else if (Model.PreviousError != null)
+    {
+        <p class="field-error">@Model.PreviousError</p>
+    }
+
+    @if (Model.Months.Count > 0)
+    {
+    @* 締切後は表示だけ：id を変えて shift-form.js を付けず、ボタンとラジオは押せなくし、確認ボタンも出さない *@
+    <form id="@(closed ? "shift-view" : "shift-form")" class="@(closed ? "is-readonly" : null)" asp-controller="Form" asp-action="Confirm" method="post">
+        <fieldset class="pattern">
+            <legend>入れるシフト：</legend>
+            @* 昼（A）・準夜（B）・夜（C）を個別にチェックする。最初は前回の提出、まだなら Staff の担当シフト。決まらないときは全部にチェック *@
+            @foreach (var code in ShiftCodes.All)
+            {
+                <label class="radio">
+                    <input type="checkbox" name="shifts" value="@code" checked="@Model.Draft.Has(code)" disabled="@closed" />
+                    @ShiftCodes.Name(code)
+                </label>
+            }
+        </fieldset>
+        <p id="shifts-error" class="field-error" hidden>入れるシフトを 1 つ以上選んでください。</p>
+
+        @if (!closed)
+        {
+            <p class="help">運転当番に入れない日は、ボタンをクリックしてグレーアウトしてください。</p>
+        }
+
+        @foreach (var month in Model.Months)
+        {
+            <section class="month">
+                <h2>@(month.Year)年@(month.Month)月</h2>
+                <table class="calendar">
+                    <thead>
+                        <tr>
+                            <th class="sun">日</th><th>月</th><th>火</th><th>水</th><th>木</th><th>金</th><th class="sat">土</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var week in month.Weeks)
+                        {
+                            <tr>
+                                @for (var col = 0; col < 7; col++)
+                                {
+                                    var date = week[col];
+                                    if (date == null)
+                                    {
+                                        <td class="empty"></td>
+                                    }
+                                    else if (!Model.Settings.IsInPeriod(date.Value))
+                                    {
+                                        <td class="out-of-period"><span class="day-num">@date.Value.Day</span></td>
+                                    }
+                                    else
+                                    {
+                                        var iso = DateText.Iso(date.Value);
+                                        <td class="@DayClass(date.Value)">
+                                            <span class="day-num">@date.Value.Day</span>
+                                            <div class="shift-buttons">
+                                                @foreach (var code in ShiftCodes.All)
+                                                {
+                                                    var off = Model.Draft.IsOff(code, date.Value);
+                                                    @* 締切後は JS が動かないので、入れるシフトに選んでいないシフトのボタンはここで隠す *@
+                                                    <button type="button" class="shift-btn @(off ? "is-off" : "")" data-date="@iso" data-shift="@code" disabled="@closed"
+                                                            hidden="@(closed && !Model.Draft.Has(code))"
+                                                            aria-pressed="@(off ? "true" : "false")" aria-label="@DateText.FormatShort(date.Value) @ShiftCodes.Name(code)">@ShiftCodes.Name(code)</button>
+                                                }
+                                            </div>
+                                        </td>
+                                    }
+                                }
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </section>
+        }
+
+        @if (!closed)
+        {
+            <div id="hidden-fields"></div>
+            <div class="actions actions-center">
+                <button type="submit" class="btn btn-confirm">確認</button>
+            </div>
+        }
+    </form>
+    }
+}
+
+@section Scripts {
+    <script src="~/js/shift-form.js" asp-append-version="true"></script>
+}

@@ -1,0 +1,67 @@
+@model ConfirmViewModel
+@{
+    ViewData["Title"] = "入力内容の確認";
+    ViewData["User"] = Model.User;
+    // 入れるシフトに選んだシフトだけ列を出す（A → B → C の順）
+    var shifts = ShiftCodes.Normalize(Model.Draft.Shifts);
+
+    // 日曜・祝日はピンク、土曜は水色（フォームのカレンダーと同じ）
+    string DayClass(DateOnly date) =>
+        date.DayOfWeek == DayOfWeek.Sunday || JapaneseHolidays.GetName(date) != null ? "sun"
+        : date.DayOfWeek == DayOfWeek.Saturday ? "sat"
+        : "";
+}
+
+<div class="confirm-page">
+    <h1>入力内容の確認</h1>
+
+    <section class="card">
+        <dl class="summary">
+            <dt>氏名</dt>
+            <dd>@(Model.User.Name ?? "（氏名未登録）")</dd>
+            <dt>メールアドレス</dt>
+            <dd>@Model.User.Email</dd>
+            <dt>入れるシフト</dt>
+            <dd>@DateText.PatternText(Model.Draft.Shifts)</dd>
+            <dt>対象期間</dt>
+            <dd>@PeriodText.FiscalLabel(Model.Settings.PeriodYear!.Value, Model.Settings.PeriodNo!.Value) （@DateText.Format(Model.Settings.PeriodStart!.Value) ～ @DateText.Format(Model.Settings.PeriodEnd!.Value)）</dd>
+        </dl>
+
+        <p class="muted">× は運転当番に入れない日です。</p>
+        <table class="confirm-table">
+            <thead>
+                <tr>
+                    <th>日付</th>
+                    @foreach (var code in shifts)
+                    {
+                        <th>@ShiftCodes.Name(code)</th>
+                    }
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var row in Model.Rows)
+                {
+                    <tr class="@DayClass(row.Date)">
+                        <td>@DateText.FormatShort(row.Date)</td>
+                        @foreach (var code in shifts)
+                        {
+                            <td class="mark">@(row.Off.Contains(code) ? "×" : "")</td>
+                        }
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </section>
+
+    <p class="confirm-note">
+        内容に間違いがなければ「送信」を押してください。<br />
+        修正する場合は「戻る」を押してください。
+    </p>
+
+    <div class="actions actions-center confirm-actions">
+        <a class="btn btn-confirm btn-back" asp-controller="Form" asp-action="Index">戻る</a>
+        <form asp-controller="Form" asp-action="Submit" method="post" class="inline-form">
+            <button type="submit" class="btn btn-confirm">送信</button>
+        </form>
+    </div>
+</div>
