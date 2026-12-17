@@ -10,13 +10,15 @@ public class AdminController : Controller
     private readonly AppStore _store;
     private readonly ShiftRequestStore _requests;
     private readonly StaffDirectory _staff;
+    private readonly PatrolShiftStore _patrol;
     private readonly ILogger<AdminController> _logger;
 
-    public AdminController(AppStore store, ShiftRequestStore requests, StaffDirectory staff, ILogger<AdminController> logger)
+    public AdminController(AppStore store, ShiftRequestStore requests, StaffDirectory staff, PatrolShiftStore patrol, ILogger<AdminController> logger)
     {
         _store = store;
         _requests = requests;
         _staff = staff;
+        _patrol = patrol;
         _logger = logger;
     }
 
@@ -62,18 +64,48 @@ public class AdminController : Controller
             requestsError = "データベースに接続できないため、提出状況を表示できません。";
         }
 
+        // パトロールシフトは、提出状況の一番上に出し（今の期だけ）、各人の入れない日にも重ねる（過去の記録も）
+        var patrolShifts = new List<PatrolShift>();
+        var staff = new List<StaffListItem>();
+        string? patrolError = null;
+        if (requestsError == null && (isHistory || settings.HasPeriod))
+        {
+            try
+            {
+                patrolShifts = await GetPatrolsAsync(settings, viewYear!.Value, viewNo!.Value);
+                if (patrolShifts.Count > 0) staff = await _staff.GetMembersAsync();
+            }
+            catch (MySqlException ex)
+            {
+                _logger.LogError(ex, "パトロールシフトを運転当番 DB から読めませんでした（{ErrorCode}）", ex.ErrorCode);
+                patrolError = PatrolErrorMessage(ex);
+            }
+        }
+
         return View(new AdminViewModel
         {
             User = new UserInfo(email, HttpContext.Session.GetString(SessionKeys.AdminName)),
             Settings = settings,
             Requests = requests,
+            Rows = RequestRow.Build(requests, patrolShifts, staff),
             RequestsError = requestsError,
+            PatrolShifts = patrolShifts,
+            PatrolError = patrolError,
             YearOptions = YearOptions(settings.PeriodYear),
             ViewYear = viewYear,
             ViewNo = viewNo,
             IsHistory = isHistory,
             HistoryYearOptions = HistoryYearOptions(historyYears, viewYear)
         });
+    }
+
+    // その期の受付期間のパトロールシフト。今の期は保存されている設定の期間、過去の期は Announcements に残っている期間で探す
+    private async Task<List<PatrolShift>> GetPatrolsAsync(SiteSettings settings, int year, int no)
+    {
+        var range = settings.HasPeriod && settings.PeriodYear == year && settings.PeriodNo == no
+            ? (settings.PeriodStart!.Value, settings.PeriodEnd!.Value)
+            : await _store.GetPeriodRangeAsync(year, no);
+        return range is var (start, end) ? await _patrol.GetRangeAsync(start, end) : new List<PatrolShift>();
     }
 
     // 提出状況の CSV（管理者ページに表示している期の分だけ）。Excel で文字化けしないよう BOM 付き UTF-8 にする
@@ -91,10 +123,12 @@ public class AdminController : Controller
 
         List<SubmittedShiftRequest> requests;
         List<StaffListItem> staff;
+        List<PatrolShift> patrols;
         try
         {
             requests = await _requests.GetByPeriodAsync(year!.Value, no!.Value);
             staff = await _staff.GetMembersAsync();
+            patrols = await GetPatrolsAsync(settings, year.Value, no.Value);
         }
         catch (MySqlException ex)
         {
@@ -102,11 +136,11 @@ public class AdminController : Controller
             return StatusCode(StatusCodes.Status503ServiceUnavailable, "データベースに接続できないため、CSV を出力できません。");
         }
 
-        // 入れない日は画面と同じく 1 列にまとめる。シフトは DB と同じ記号で書く（例: 2026/11/1A,2026/11/1C）。
-        // 入れるシフトに選んでいないシフトは見ない
-        static string Days(SubmittedShiftRequest r)
+        // 入れない日は画面と同じく 1 列にまとめる。シフトは DB と同じ記号で書く（例: 2026/11/1A,2026/11/2AC）。A・B・C すべてに入れない日は日付だけ（例: 2026/11/1）。
+        // 入れるシフトに選んでいないシフトは見ない。パトロールの日も丸一日入れないので日付だけを加える
+        static string Days(RequestRow r)
         {
-            var days = ShiftRequestStore.UnavailableTokens(r.UnavailableForShifts(), d => $"{d.Year}/{d.Month}/{d.Day}");
+            var days = r.DayTexts(d => $"{d.Year}/{d.Month}/{d.Day}").Select(t => t.Text).ToList();
             return days.Count == 0 ? "なし" : string.Join(",", days);
         }
         // カンマ・改行・引用符を含む値に備えて、すべての値を "" で囲む
@@ -117,27 +151,29 @@ public class AdminController : Controller
         // （Mail は Staff テーブル、それ以外は ShiftRequest テーブルの列）。
         // 提出した人（新しい順）のあとに、Staff にいてこの期にまだ提出していない人を ID 順に並べる。
         // Pattern は、提出した人は提出された希望（ShiftRequest.Pattern）、まだの人は Staff の担当シフト（Status）。
-        // Staff の担当シフトと提出された希望が違っても提出の方を出し、Staff は書き換えない。まだの人の Unavailable 以降は空欄。
+        // Staff の担当シフトと提出された希望が違っても提出の方を出し、Staff は書き換えない。まだの人の Unavailable はパトロールの日だけを書き（なければ空欄）、SubmitTime 以降は空欄。
         // 配分対象外（Staff.Exclude = 1）の人は、提出していても CSV に出さない
         var excluded = staff.Where(s => s.Exclude).Select(s => s.Name).ToHashSet();
         var sb = new System.Text.StringBuilder();
         sb.Append(Csv(new[] { "Period", "Name", "Mail", "Pattern", "Unavailable", "SubmitTime", "UpdateTime" })).Append("\r\n");
         var period = ShiftRequestStore.PeriodCode(year.Value, no.Value);
-        foreach (var r in requests.Where(r => !excluded.Contains(r.Name)))
+        var rows = RequestRow.Build(requests, patrols, staff);
+        foreach (var r in rows.Where(r => r.UpdateTime != null && !excluded.Contains(r.Name)))
         {
             sb.Append(Csv(new[]
             {
                 period, r.Name, r.Mail, ShiftRequestStore.PatternCode(r.Shifts),
                 Days(r),
-                r.SubmitTime.ToString("yyyy/MM/dd HH:mm"), r.UpdateTime.ToString("yyyy/MM/dd HH:mm")
+                r.SubmitTime?.ToString("yyyy/MM/dd HH:mm"), r.UpdateTime?.ToString("yyyy/MM/dd HH:mm")
             })).Append("\r\n");
         }
         var submitted = requests.Select(r => r.Name).ToHashSet();
+        var patrolOnly = rows.Where(r => r.UpdateTime == null).ToDictionary(r => r.Name);
         foreach (var s in staff.Where(s => !s.Exclude && !submitted.Contains(s.Name)))
         {
             // Staff の Status「A, B, C」は、ShiftRequest.Pattern と同じ「A,B,C」の書き方にそろえる
             var pattern = ShiftCodes.Format(ShiftCodes.Parse(s.Status));
-            sb.Append(Csv(new[] { period, s.Name, s.Mail, pattern, "", "", "" })).Append("\r\n");
+            sb.Append(Csv(new[] { period, s.Name, s.Mail, pattern, patrolOnly.TryGetValue(s.Name, out var p) ? Days(p) : "", "", "" })).Append("\r\n");
         }
 
         var bytes = new System.Text.UTF8Encoding(true).GetPreamble().Concat(System.Text.Encoding.UTF8.GetBytes(sb.ToString())).ToArray();
@@ -193,7 +229,8 @@ public class AdminController : Controller
 
     [HttpPost]
     [ValidateAntiForgeryToken]
-    public IActionResult SavePeriod(int? periodYear, int? periodNo, string? start, string? end, string? deadline, string? deadlineTime)
+    // open：保存していない変更があるまま「募集を開始」を押し、確認のポップで「保存して募集を開始」を選んだとき true（保存と同時に募集も始める）
+    public IActionResult SavePeriod(int? periodYear, int? periodNo, string? start, string? end, string? deadline, string? deadlineTime, bool open = false)
     {
         if (AdminEmail == null) return RedirectToAction(nameof(Login));
 
@@ -229,8 +266,11 @@ public class AdminController : Controller
         settings.PeriodEnd = endDate;
         // 時刻を入れなければ、締切日の 0:00（今までと同じ）
         settings.Deadline = deadlineDate?.ToDateTime(deadlineClock ?? TimeOnly.MinValue);
+        if (open) settings.IsOpen = true;
         if (!TrySaveSettings(settings)) return RedirectToAction(nameof(Index));
-        TempData.SetToast("期間を保存しました。");
+        TempData.SetToast(open
+            ? $"期間を保存し、{settings.PeriodLabel}のシフト希望の募集を開始しました。"
+            : "期間を保存しました。");
         return RedirectToAction(nameof(Index));
     }
 
@@ -299,6 +339,89 @@ public class AdminController : Controller
         return RedirectToAction("Index", "Form");
     }
 
+    // パトロールシフト：保存されている受付期間の日付を縦に並べ、日付ごとに担当者を追加・削除する
+    public async Task<IActionResult> Patrol()
+    {
+        var email = AdminEmail;
+        if (email == null) return RedirectToAction(nameof(Login));
+
+        var settings = _store.GetSettings();
+        var shifts = new List<PatrolShift>();
+        var members = new List<string>();
+        string? error = null;
+        if (settings.HasPeriod)
+        {
+            try
+            {
+                shifts = await _patrol.GetRangeAsync(settings.PeriodStart!.Value, settings.PeriodEnd!.Value);
+                members = (await _staff.GetMembersAsync()).Where(s => !s.Exclude).Select(s => s.Name).Distinct().ToList();
+            }
+            catch (MySqlException ex)
+            {
+                _logger.LogError(ex, "パトロールシフトを運転当番 DB から読めませんでした（{ErrorCode}）", ex.ErrorCode);
+                error = PatrolErrorMessage(ex);
+            }
+        }
+
+        return View(new PatrolViewModel
+        {
+            User = new UserInfo(email, HttpContext.Session.GetString(SessionKeys.AdminName)),
+            Settings = settings,
+            Shifts = shifts.ToLookup(s => s.Date),
+            Members = members,
+            Error = error
+        });
+    }
+
+    // パトロールシフトの追加：プルダウンで職員を選ぶと patrol.js が呼ぶ。追加した行の ID を JSON で返す
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> AddPatrol(string? date, string? name)
+    {
+        var email = AdminEmail;
+        if (email == null) return PatrolLoginExpired();
+
+        if (DateText.ParseIso(date) is not DateOnly day || !_store.GetSettings().IsInPeriod(day))
+            return BadRequest(new { message = "受付期間が変わっています。ページを再読み込みしてください。" });
+        try
+        {
+            if (!(await _staff.GetMembersAsync()).Any(s => !s.Exclude && s.Name == name))
+                return BadRequest(new { message = "この職員は選べません。ページを再読み込みしてください。" });
+            if (await _patrol.AddAsync(day, name!, email) is not uint id)
+                return Conflict(new { message = "この日にすでに追加されています。ページを再読み込みしてください。" });
+            return Json(new { id });
+        }
+        catch (MySqlException ex)
+        {
+            _logger.LogError(ex, "パトロールシフトを追加できませんでした（{ErrorCode}）", ex.ErrorCode);
+            return StatusCode(StatusCodes.Status503ServiceUnavailable, new { message = PatrolErrorMessage(ex) });
+        }
+    }
+
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> DeletePatrol(uint id)
+    {
+        if (AdminEmail == null) return PatrolLoginExpired();
+        try
+        {
+            await _patrol.DeleteAsync(id);
+            return Json(new { id });
+        }
+        catch (MySqlException ex)
+        {
+            _logger.LogError(ex, "パトロールシフトを削除できませんでした（{ErrorCode}）", ex.ErrorCode);
+            return StatusCode(StatusCodes.Status503ServiceUnavailable, new { message = PatrolErrorMessage(ex) });
+        }
+    }
+
+    private IActionResult PatrolLoginExpired() =>
+        Unauthorized(new { message = "ログインの有効期限が切れました。ログインし直してください。" });
+
+    private static string PatrolErrorMessage(MySqlException ex) => ex.ErrorCode == MySqlErrorCode.NoSuchTable
+        ? "パトロールシフトを保存する表（PatrolShift）がデータベースにありません。Database/create_PatrolShift.sql を実行してください。"
+        : UntenToubanDb.ErrorMessage(ex);
+
     // データベース管理：Staff テーブルの中身（Password 以外）を表で見る。編集（配分対象外の切り替えを含む）・新規登録・削除・パスワードリセットはここから
     public async Task<IActionResult> Staff()
     {
@@ -329,12 +452,15 @@ public class AdminController : Controller
     [HttpPost]
     [ValidateAntiForgeryToken]
     // パスワードはここでは変えない（本人がログイン画面の「パスワード変更」で変える）
-    public async Task<IActionResult> UpdateStaff(uint id, string? name, string? mail, bool statusA, bool statusB, bool statusC, string? role, bool exclude)
+    public async Task<IActionResult> UpdateStaff(uint id, string? name, string? mail, bool statusA, bool statusB, bool statusC, string? role,
+        bool conditionSenior, bool conditionNoHoliday, string? weeklyMax, string? monthlyMax, string? weekdayNg, bool exclude, string? excludeReason)
     {
         var adminEmail = AdminEmail;
         if (adminEmail == null) return RedirectToAction(nameof(Login));
 
         var (newName, newMail, newStatus, newRole, error) = ReadStaffInput(name, mail, statusA, statusB, statusC, role);
+        var (weekly, monthly, weekday, reason, detailError) = ReadStaffDetail(weeklyMax, monthlyMax, weekdayNg, exclude, excludeReason);
+        error ??= detailError;
         if (error != null)
         {
             TempData.SetToast(error, isError: true);
@@ -357,7 +483,8 @@ public class AdminController : Controller
                 return RedirectToAction(nameof(Staff));
             }
 
-            if (!await _staff.UpdateAsync(id, newName, newMail, newStatus, newRole, exclude))
+            if (!await _staff.UpdateAsync(id, newName, newMail, newStatus, newRole, ConditionValue(conditionSenior, conditionNoHoliday),
+                weekly, monthly, weekday, exclude, reason))
             {
                 TempData.SetToast($"ID {id} の職員が見つかりませんでした。", isError: true);
                 return RedirectToAction(nameof(Staff));
@@ -385,13 +512,16 @@ public class AdminController : Controller
     // データベース管理の新規登録：モーダルの確認画面で「確定」を押したときに、Staff に 1 行追加する（ID は通し番号の続き）
     [HttpPost]
     [ValidateAntiForgeryToken]
-    public async Task<IActionResult> CreateStaff(string? name, string? mail, bool statusA, bool statusB, bool statusC, string? role, bool exclude,
+    public async Task<IActionResult> CreateStaff(string? name, string? mail, bool statusA, bool statusB, bool statusC, string? role,
+        bool conditionSenior, bool conditionNoHoliday, string? weeklyMax, string? monthlyMax, string? weekdayNg, bool exclude, string? excludeReason,
         string? initialPassword, string? initialPasswordConfirm)
     {
         var adminEmail = AdminEmail;
         if (adminEmail == null) return RedirectToAction(nameof(Login));
 
         var (newName, newMail, newStatus, newRole, error) = ReadStaffInput(name, mail, statusA, statusB, statusC, role);
+        var (weekly, monthly, weekday, reason, detailError) = ReadStaffDetail(weeklyMax, monthlyMax, weekdayNg, exclude, excludeReason);
+        error ??= detailError;
         // 管理者・一般を問わず全員パスワードでログインするので、新規登録では必ず初期パスワードを決める
         error ??= InitialPasswordError(initialPassword, initialPasswordConfirm);
         if (error != null)
@@ -408,7 +538,8 @@ public class AdminController : Controller
                 TempData.SetToast("このメールアドレスは、ほかの職員がすでに使っています。", isError: true);
                 return RedirectToAction(nameof(Staff));
             }
-            newId = await _staff.InsertAsync(newName, newMail, newStatus, newRole, exclude, PasswordHashing.Hash(initialPassword!));
+            newId = await _staff.InsertAsync(newName, newMail, newStatus, newRole, ConditionValue(conditionSenior, conditionNoHoliday),
+                weekly, monthly, weekday, exclude, reason, PasswordHashing.Hash(initialPassword!));
         }
         catch (MySqlException ex)
         {
@@ -513,6 +644,35 @@ public class AdminController : Controller
         else if (newStatus == null) error = "担当シフトを選んでください。";
         else if (newRole != null && newRole != UserDirectory.AdminRole) error = "権限は「一般」か「管理者」を選んでください。";
         return (newName, newMail, newStatus, newRole, error);
+    }
+
+    // 詳細設定の回数の上限（任意。空欄は上限なし = NULL）・曜日別の入れないシフト（staff-edit.js が「土C,日ABC」の形で送る）と、配分対象外の免除理由（任意。対象外でなければ捨てる）
+    private static (int? Weekly, int? Monthly, string? Weekday, string? Reason, string? Error) ReadStaffDetail(
+        string? weeklyMax, string? monthlyMax, string? weekdayNg, bool exclude, string? excludeReason)
+    {
+        static bool TryLimit(string? text, int max, out int? value)
+        {
+            value = null;
+            if (string.IsNullOrWhiteSpace(text)) return true;
+            if (!int.TryParse(text, out var n) || n < 1 || n > max) return false;
+            value = n;
+            return true;
+        }
+
+        string? error = null;
+        if (!TryLimit(weeklyMax, 7, out var weekly)) error = "週の回数は 1～7 で入力してください。";
+        if (!TryLimit(monthlyMax, 31, out var monthly)) error ??= "月の回数は 1～31 で入力してください。";
+        if (!WeekdayNg.TryParse(weekdayNg, out var weekday)) error ??= "曜日別の登録を読み取れませんでした。もう一度入力してください。";
+        var reason = exclude ? excludeReason?.Trim() : null;
+        if (reason?.Length > 255) error ??= "免除理由は 255 文字までにしてください。";
+        return (weekly, monthly, weekday.Format(), string.IsNullOrEmpty(reason) ? null : reason, error);
+    }
+
+    // 個人条件（任意）：チェックしたものを「, 」区切りにする（例「シニア」「シニア, 休日なし」）。どちらもなしなら NULL
+    private static string? ConditionValue(bool senior, bool noHoliday)
+    {
+        var items = new[] { (senior, "シニア"), (noHoliday, "休日なし") }.Where(t => t.Item1).Select(t => t.Item2).ToList();
+        return items.Count == 0 ? null : string.Join(", ", items);
     }
 
     private static string? InitialPasswordError(string? password, string? confirm)

@@ -14,6 +14,10 @@ public class ShiftFormViewModel
     public required UserInfo User { get; init; }
     public required SiteSettings Settings { get; init; }
     public required ShiftRequest Draft { get; init; }
+    // 配分対象外（Staff.Exclude = 1）の人のとき true
+    public bool IsExcluded { get; init; }
+    // 毎週決まって入れない曜日とシフト（登録がなければ空）
+    public WeekdayNg WeekdayNg { get; init; } = new();
     public required List<CalendarMonth> Months { get; init; }
     // 管理者ページの「シフト希望を提出」から開いたとき true（管理者ページへ戻るリンクを出す）
     public bool FromAdmin { get; init; }
@@ -40,9 +44,14 @@ public class AdminViewModel
 {
     public required UserInfo User { get; init; }
     public required SiteSettings Settings { get; init; }
-    // 今設定されている運転期の提出（運転当番 DB の ShiftRequest）
+    // 表示している期の提出（運転当番 DB の ShiftRequest）。件数の表示に使う
     public required List<acc6_touban_kibou.Services.SubmittedShiftRequest> Requests { get; init; }
     public string? RequestsError { get; init; }
+    // 提出状況の表の行：提出に、パトロールの日を重ねたもの。未提出でもパトロールのある人の行を含む
+    public required List<acc6_touban_kibou.Services.RequestRow> Rows { get; init; }
+    // 表示している期の受付期間のパトロールシフト（日付順）
+    public required List<acc6_touban_kibou.Services.PatrolShift> PatrolShifts { get; init; }
+    public string? PatrolError { get; init; }
     public required List<int> YearOptions { get; init; }
     // 提出状況に表示している運転期。「過去の記録を見る」で選んだ期、選んでいなければ今設定されている期（未設定なら null）
     public int? ViewYear { get; init; }
@@ -51,6 +60,17 @@ public class AdminViewModel
     public bool IsHistory { get; init; }
     // 「過去の記録を見る」の年の選択肢（提出のある年と、ここ数年）
     public required List<int> HistoryYearOptions { get; init; }
+}
+
+public class PatrolViewModel
+{
+    public required UserInfo User { get; init; }
+    public required SiteSettings Settings { get; init; }
+    // 日付ごとの担当者（担当者のいない日は入っていない）
+    public required ILookup<DateOnly, acc6_touban_kibou.Services.PatrolShift> Shifts { get; init; }
+    // プルダウンに出す職員の氏名（配分対象外の人を除く、ID 順）
+    public required List<string> Members { get; init; }
+    public string? Error { get; init; }
 }
 
 public class StaffViewModel

@@ -59,6 +59,21 @@ public class AppStore
         }
     }
 
+    /// <summary>
+    /// その運転期の受付期間（その期で最後に保存したもの。なければ null）。過去の記録にパトロールシフトを重ねるのに使う。
+    /// </summary>
+    public async Task<(DateOnly Start, DateOnly End)?> GetPeriodRangeAsync(int periodYear, int periodNo)
+    {
+        await using var conn = await _db.OpenAsync();
+        await using var cmd = new MySqlCommand(
+            "SELECT PeriodStart, PeriodEnd FROM Announcements " +
+            "WHERE Period = @period AND PeriodStart IS NOT NULL AND PeriodEnd IS NOT NULL ORDER BY ID DESC LIMIT 1", conn);
+        cmd.Parameters.AddWithValue("@period", ShiftRequestStore.PeriodCode(periodYear, periodNo));
+        await using var reader = await cmd.ExecuteReaderAsync();
+        if (!await reader.ReadAsync()) return null;
+        return (DateOnly.FromDateTime(reader.GetDateTime(0)), DateOnly.FromDateTime(reader.GetDateTime(1)));
+    }
+
     private static SiteSettings? ReadLatest(MySqlConnection conn)
     {
         using var cmd = new MySqlCommand(

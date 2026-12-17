@@ -6,10 +6,11 @@
 }
 
 @* 「シフト希望を提出」は、ほかのページの「管理者ページへ戻る」と同じく、タイトル行の右端に置く。
-   「データベース管理」はその左隣に同じ大きさで並べる *@
+   「パトロールシフト」「データベース管理」はその左に同じ大きさで並べる *@
 <div class="page-title-row">
     <h1>管理者ページ</h1>
     <div class="title-actions">
+        <a class="btn btn-confirm btn-shift-request" asp-controller="Admin" asp-action="Patrol"><partial name="_Icon" model="@("patrol")" />パトロールシフト</a>
         <a class="btn btn-confirm btn-shift-request" asp-controller="Admin" asp-action="Staff"><partial name="_Icon" model="@("database")" />データベース管理</a>
         <form asp-controller="Admin" asp-action="ShiftForm" method="post">
             <button type="submit" class="btn btn-confirm btn-shift-request"><partial name="_Icon" model="@("calendar")" />シフト希望を提出</button>
@@ -116,8 +117,9 @@
     <div class="recruit-row">
         <span class="recruit-status @statusClass">現在：@statusText</span>
         <div class="period-buttons">
-            <form asp-controller="Admin" asp-action="OpenRecruitment" method="post">
-                <button type="submit" class="btn btn-danger btn-fixed" disabled="@(Model.Settings.IsAccepting || !Model.Settings.HasPeriod)">募集を開始</button>
+            @* 保存していない変更があれば、recruit-open.js が送信を止めて確認のポップを出す *@
+            <form id="open-form" asp-controller="Admin" asp-action="OpenRecruitment" method="post" data-has-period="@(Model.Settings.HasPeriod ? "true" : "false")">
+                <button type="submit" class="btn btn-danger btn-fixed" disabled="@Model.Settings.IsAccepting">募集を開始</button>
             </form>
             <form asp-controller="Admin" asp-action="StopRecruitment" method="post">
                 <button type="submit" class="btn btn-stop btn-fixed" disabled="@(!Model.Settings.IsAccepting)">募集を停止</button>
@@ -147,13 +149,50 @@
             }
         </div>
     </div>
+    @* 一番上に、今のパトロールシフト（担当者のいる日だけ）。期が長くても場所を取らないよう、日付ごとの枠を横に並べて折り返す *@
+    @if (!Model.IsHistory && Model.Settings.HasPeriod)
+    {
+        <div class="card patrol-summary">
+            <div class="patrol-summary-title">
+                <h3><partial name="_Icon" model="@("patrol")" />パトロールシフト</h3>
+                <a class="btn btn-small" asp-controller="Admin" asp-action="Patrol">編集</a>
+            </div>
+            @if (Model.PatrolError != null)
+            {
+                <p class="field-error">@Model.PatrolError</p>
+            }
+            else if (Model.PatrolShifts.Count == 0)
+            {
+                <p class="muted">まだ入力されていません。</p>
+            }
+            else
+            {
+                <dl class="patrol-list">
+                    @foreach (var day in Model.PatrolShifts.GroupBy(s => s.Date))
+                    {
+                        var dayClass = day.Key.DayOfWeek == DayOfWeek.Sunday || JapaneseHolidays.GetName(day.Key) != null ? "sun"
+                            : day.Key.DayOfWeek == DayOfWeek.Saturday ? "sat" : "";
+                        <div class="patrol-day @dayClass">
+                            <dt>@DateText.FormatMonthDay(day.Key)</dt>
+                            <dd>
+                                @foreach (var s in day)
+                                {
+                                    <span>@s.Name</span>
+                                }
+                            </dd>
+                        </div>
+                    }
+                </dl>
+            }
+        </div>
+    }
     @* 提出がないときの文面も、提出の表も、白い枠の中に表示する *@
     <div class="card status-box">
     @if (Model.RequestsError != null)
     {
         <p class="field-error">@Model.RequestsError</p>
     }
-    else if (Model.IsHistory && Model.Requests.Count == 0)
+    else if (Model.IsHistory && Model.Rows.Count == 0)
     {
         <p class="muted">記録がありません。</p>
     }
@@ -161,12 +200,17 @@
     {
         <p class="muted">運転期と受付期間を設定すると、その期の提出状況が表示されます。</p>
     }
-    else if (Model.Requests.Count == 0)
+    else if (Model.Rows.Count == 0)
     {
         <p class="muted">まだ提出はありません。</p>
     }
     else
     {
+        @* 赤字の意味。パトロールの日が 1 つでもあるときだけ出す *@
+        @if (Model.Rows.Any(r => r.PatrolDays.Count > 0))
+        {
+            <p class="patrol-legend"><span class="patrol-ng">赤字</span>の日付は<strong>パトロールシフト</strong>の日です（終日シフトに入れません）。</p>
+        }
         <div class="table-scroll">
         <table class="confirm-table requests-table">
             <thead>
@@ -179,14 +223,15 @@
                 </tr>
             </thead>
             <tbody>
-                @foreach (var r in Model.Requests)
+                @foreach (var r in Model.Rows)
                 {
-                    @* 入れない日は 1 列にまとめ、シフトは名前で書く（例: 11/1昼,11/1夜,11/2準夜）。入れるシフトに選んでいないシフトは見ない *@
-                    var days = ShiftRequestStore.UnavailableTokens(r.UnavailableForShifts(), d => $"{d.Month}/{d.Day}", ShiftCodes.Name);
+                    @* 入れない日は 1 列にまとめ、シフトは CSV と同じ記号で書く（例: 11/1AC,11/2）。A・B・C すべてに入れない日は日付だけ。入れるシフトに選んでいないシフトは見ない。
+                       パトロールの日も丸一日入れないので、日付だけを赤字で出す。未提出でもパトロールのある人は、提出した人のあとに行を出す *@
+                    var days = r.DayTexts(d => $"{d.Month}/{d.Day}");
                     <tr>
                         <td class="nowrap">@r.Name</td>
                         <td class="nowrap">@(r.Mail ?? "－")</td>
-                        <td class="nowrap">@DateText.PatternText(r.Shifts)</td>
+                        <td class="nowrap">@(r.Shifts.Count == 0 ? "－" : DateText.PatternText(r.Shifts))</td>
                         @* 「,」区切り。「,」だけでは折り返せないので、各「,」の後ろに折り返してよい位置（wbr）を入れる *@
                         <td>
                             @if (days.Count == 0)
@@ -197,11 +242,11 @@
                             {
                                 for (var i = 0; i < days.Count; i++)
                                 {
-                                    <text>@days[i]@(i < days.Count - 1 ? "," : "")<wbr /></text>
+                                    <text><span class="@(days[i].IsPatrol ? "patrol-ng" : null)" title="@(days[i].IsPatrol ? "パトロールシフト" : null)">@days[i].Text</span>@(i < days.Count - 1 ? "," : "")<wbr /></text>
                                 }
                             }
                         </td>
-                        <td class="nowrap">@r.UpdateTime.ToString("yyyy/MM/dd HH:mm")</td>
+                        <td class="nowrap">@(r.UpdateTime?.ToString("yyyy/MM/dd HH:mm") ?? "未提出")</td>
                     </tr>
                 }
             </tbody>
@@ -237,7 +282,25 @@
     </form>
 </dialog>
 
+@* 期間を保存しないまま「募集を開始」を押したときの確認：入力中の期間を見せ、保存してから募集を始める（period-form を open=true で送る） *@
+<dialog id="open-dialog" class="staff-dialog" aria-labelledby="open-dialog-title">
+    <h2 id="open-dialog-title">期間が保存されていません</h2>
+    <p class="muted">入力した期間がまだ保存されていません。次の内容で保存してから、募集を開始しますか？</p>
+    <table class="confirm-table staff-confirm-table">
+        <tbody>
+            <tr><td>運転期</td><td id="open-period"></td></tr>
+            <tr><td>提出締切</td><td id="open-deadline"></td></tr>
+            <tr><td>受付期間</td><td id="open-range"></td></tr>
+        </tbody>
+    </table>
+    <div class="actions actions-between">
+        <button type="button" class="btn btn-fixed" data-action="cancel">キャンセル</button>
+        <button type="submit" form="period-form" name="open" value="true" class="btn btn-danger">保存して募集を開始</button>
+    </div>
+</dialog>
+
 @section Scripts {
+    <script src="~/js/recruit-open.js" asp-append-version="true"></script>
     <script src="~/js/notice-editor.js" asp-append-version="true"></script>
     <script src="~/js/history-dialog.js" asp-append-version="true"></script>
     <script src="~/js/csv-export.js" asp-append-version="true"></script>

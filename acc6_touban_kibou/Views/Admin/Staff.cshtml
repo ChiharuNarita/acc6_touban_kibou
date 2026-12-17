@@ -9,6 +9,28 @@
         var i = Model.Table!.Columns.IndexOf(column);
         return i < 0 ? null : row[i];
     }
+    // 表の「個人条件」の欄：個人条件・回数の上限・免除理由を 1 つにまとめる（例「シニア、週2まで、月8まで、土曜は夜NG、免除理由：長期出張」）
+    string ConditionSummary(string?[] row)
+    {
+        var items = (Cell(row, "PersonalCondition") ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList();
+        if (Cell(row, "WeeklyMax") is { Length: > 0 } weekly) items.Add($"週{weekly}まで");
+        if (Cell(row, "MonthlyMax") is { Length: > 0 } monthly) items.Add($"月{monthly}まで");
+        items.AddRange(WeekdayNg.Parse(Cell(row, "WeekdayNg")).Texts());
+        if (Cell(row, "ExcludeReason") is { Length: > 0 } reason) items.Add($"免除理由：{reason}");
+        return string.Join("、", items);
+    }
+    // 1 列としては出さない列（「個人条件」の欄にまとめて出す）
+    var hiddenColumns = new[] { "WeeklyMax", "MonthlyMax", "WeekdayNg", "ExcludeReason" };
+    // 表の見出し（DB の列名 → 日本語。ここにない列は DB の列名のまま出す）
+    string Header(string column) => column switch
+    {
+        "Name" => "氏名",
+        "Mail" => "メールアドレス",
+        "Status" => "担当シフト",
+        "Role" => "権限",
+        "PersonalCondition" => "個人条件",
+        _ => column
+    };
 }
 
 <div class="page-title-row">
@@ -36,13 +58,14 @@
     {
         var roleIndex = table.Columns.IndexOf("Role");
         var statusIndex = table.Columns.IndexOf("Status");
+        var conditionIndex = table.Columns.IndexOf("PersonalCondition");
         <div class="table-scroll">
         <table class="confirm-table requests-table staff-table">
             <thead>
                 <tr>
-                    @foreach (var c in table.Columns)
+                    @foreach (var c in table.Columns.Except(hiddenColumns))
                     {
-                        <th class="nowrap">@c</th>
+                        <th class="nowrap">@Header(c)</th>
                     }
                     <th class="nowrap">編集</th>
                     <th class="nowrap">パスワード</th>
@@ -57,17 +80,20 @@
                     <tr class="@(excluded ? "is-excluded" : null)">
                         @for (var i = 0; i < row.Length; i++)
                         {
-                            <td class="nowrap">
+                            if (hiddenColumns.Contains(table.Columns[i])) continue;
+                            <td class="@(i == conditionIndex ? "condition-col" : "nowrap")">
                                 @* NULL は空欄にする。Role の Admin は「管理者」、Status の記号は名前（A, B, C → 昼・準夜・夜）で表示する（DB の値はそのまま） *@
                                 @(i == roleIndex && row[i] == UserDirectory.AdminRole ? "管理者"
                                     : i == statusIndex && !string.IsNullOrWhiteSpace(row[i]) ? ShiftCodes.Text(ShiftCodes.Parse(row[i]))
+                                    : i == conditionIndex ? ConditionSummary(row)
                                     : row[i])
                             </td>
                         }
                         <td class="nowrap edit-col">
                             <button type="button" class="btn btn-primary btn-small staff-edit"
                                     data-id="@Cell(row, "ID")" data-name="@Cell(row, "Name")" data-mail="@Cell(row, "Mail")"
-                                    data-status="@Cell(row, "Status")" data-role="@Cell(row, "Role")"
+                                    data-status="@Cell(row, "Status")" data-role="@Cell(row, "Role")" data-condition="@Cell(row, "PersonalCondition")"
+                                    data-weekly="@Cell(row, "WeeklyMax")" data-monthly="@Cell(row, "MonthlyMax")" data-weekday-ng="@Cell(row, "WeekdayNg")" data-reason="@Cell(row, "ExcludeReason")"
                                     data-exclude="@(excluded ? "true" : "false")">編集</button>
                         </td>
                         @* 一番右：パスワードを管理者が決めた初期パスワードに戻す（staff-pw-reset.js がモーダルを開く） *@
@@ -125,10 +151,55 @@
                     <option value="Admin">管理者</option>
                 </select>
 
+                @* DB の PersonalCondition。任意で、両方チェックしてもよい（例 "シニア"・"シニア, 休日なし"。なしは NULL） *@
+                <span class="field-label">個人条件</span>
+                <div class="status-checks">
+                    <label class="check"><input type="checkbox" id="staff-cond-senior" name="conditionSenior" value="true" />シニア</label>
+                    <label class="check"><input type="checkbox" id="staff-cond-noholiday" name="conditionNoHoliday" value="true" />休日なし</label>
+                </div>
+
+                @* 「詳細設定」を押すと、回数の上限の欄が開く（設定済みの人の編集では最初から開く）。DB の WeeklyMax・MonthlyMax。空欄は上限なし（NULL） *@
+                <div class="detail-box">
+                    <button type="button" class="btn btn-small" id="staff-detail-toggle" aria-expanded="false" aria-controls="staff-detail">詳細設定</button>
+                    <div id="staff-detail" class="staff-detail" hidden>
+                        <label>週 <input id="staff-weekly" name="weeklyMax" type="number" class="text-input" min="1" max="7" step="1" inputmode="numeric" autocomplete="off" /> 回まで</label>
+                        <label>月 <input id="staff-monthly" name="monthlyMax" type="number" class="text-input" min="1" max="31" step="1" inputmode="numeric" autocomplete="off" /> 回まで</label>
+                        <p class="field-note">空欄なら上限なしです。</p>
+                        @* 曜日別：毎週決まって入れないシフト。✓ が入れるシフトで、✓ のないシフトを NG として「土C,日ABC」の形で送る（DB の WeekdayNg） *@
+                        <div class="weekday-box">
+                            <p class="weekday-title">曜日別<span class="field-note">入れるシフトだけに ✓ を付けてください（✓ のないシフトは毎週 NG）。</span></p>
+                            <input type="hidden" id="staff-weekday-ng" name="weekdayNg" />
+                            <div id="weekday-rows"></div>
+                            <button type="button" class="btn btn-small" id="weekday-add" aria-label="曜日を追加">＋</button>
+                            <template id="weekday-row">
+                                <div class="weekday-row">
+                                    <select class="text-input" aria-label="曜日">
+                                        <option value="">曜日</option>
+                                        @foreach (var w in "月火水木金土日")
+                                        {
+                                            <option value="@w">@(w)曜</option>
+                                        }
+                                    </select>
+                                    @foreach (var code in ShiftCodes.All)
+                                    {
+                                        <label class="check"><input type="checkbox" value="@code" checked />@ShiftCodes.Name(code)</label>
+                                    }
+                                    <button type="button" class="patrol-remove" title="削除" aria-label="この曜日を削除">×</button>
+                                </div>
+                            </template>
+                        </div>
+                    </div>
+                </div>
+
                 @* DB の Exclude。チェックあり → 1（長期出張などでシフト配分に含めない。Staff からは削除しない）、なし → 0 *@
                 <span class="field-label">配分対象外</span>
-                <div class="status-checks">
-                    <label class="check"><input type="checkbox" id="staff-exclude" name="exclude" value="true" />シフト配分に含めない</label>
+                <div>
+                    <div class="status-checks">
+                        <label class="check"><input type="checkbox" id="staff-exclude" name="exclude" value="true" />シフト配分に含めない</label>
+                    </div>
+                    @* チェックを入れたときだけ出す。任意（DB の ExcludeReason。空欄は NULL） *@
+                    <input id="staff-exclude-reason" name="excludeReason" class="text-input exclude-reason" maxlength="255" autocomplete="off"
+                           aria-label="免除理由" placeholder="免除理由（任意）" hidden />
                 </div>
 
                 @* 新規登録のときだけ（管理者・一般とも）、ログイン用の初期パスワードを入れる *@
@@ -139,7 +210,8 @@
                 <input id="staff-initial-pw-confirm" name="initialPasswordConfirm" type="password" class="text-input initial-pw" maxlength="128" autocomplete="new-password" hidden />
             </div>
             <p id="staff-edit-error" class="field-error" hidden></p>
-            @* 左下に「このユーザーを削除」（編集のときだけ、赤の下線付きの文字）、右下にキャンセル・確認 *@
+            @* 左下に「このユーザーを削除」（編集のときだけ、赤の下線付きの文字）、右下にキャンセル・確認。
+               新規登録のときは削除がないので、キャンセルを左下、確認を右下に置く *@
             <div class="actions dialog-actions">
                 <button type="button" class="link-danger" data-action="delete" id="staff-delete-open">このユーザーを削除</button>
                 <button type="button" class="btn btn-fixed" data-action="cancel">キャンセル</button>
@@ -153,7 +225,8 @@
             <table class="confirm-table staff-confirm-table">
                 <tbody id="staff-delete-rows"></tbody>
             </table>
-            <div class="actions actions-end">
+            @* 「戻る」は左下、「削除」は右下 *@
+            <div class="actions actions-between">
                 <button type="button" class="btn btn-fixed" data-action="back">戻る</button>
                 <button type="submit" class="btn btn-danger btn-fixed" formaction="@Url.Action("DeleteStaff", "Admin")">削除</button>
             </div>
@@ -167,9 +240,10 @@
                 <tbody id="staff-confirm-rows"></tbody>
             </table>
             <p id="staff-name-warning" class="field-error" hidden>氏名に半角スペースがありません。姓と名の間にスペースを入れる場合は「戻る」で修正してください。</p>
-            <div class="actions actions-end">
+            @* 「戻る」は左下、「確定」（赤）は右下。確認画面を開くと「確定」にフォーカスが移り、エンターキーで確定できる *@
+            <div class="actions actions-between">
                 <button type="button" class="btn btn-fixed" data-action="back">戻る</button>
-                <button type="submit" class="btn btn-primary btn-fixed">確定</button>
+                <button type="submit" id="staff-submit" class="btn btn-danger btn-fixed">確定</button>
             </div>
         </div>
     </form>
@@ -212,9 +286,10 @@
             <table class="confirm-table staff-confirm-table">
                 <tbody id="pw-reset-rows"></tbody>
             </table>
-            <div class="actions actions-end">
+            @* 編集モーダルとそろえ、「戻る」は左下、「確定」（赤）は右下。確認画面を開くと「確定」にフォーカスが移り、エンターキーで確定できる *@
+            <div class="actions actions-between">
                 <button type="button" class="btn btn-fixed" data-action="back">戻る</button>
-                <button type="submit" class="btn btn-danger btn-fixed">確定</button>
+                <button type="submit" id="pw-reset-submit" class="btn btn-danger btn-fixed">確定</button>
             </div>
         </div>
     </form>

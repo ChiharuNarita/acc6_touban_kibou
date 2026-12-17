@@ -126,6 +126,44 @@ public class StaffDirectory
     }
 
     /// <summary>
+    /// Mail が一致する職員の個人条件（PersonalCondition。例「シニア, 休日なし」。いない・未設定なら null）。
+    /// シフト希望の画面で「休日なし」の最初のチェックを決めるのに使う。
+    /// </summary>
+    public async Task<string?> GetConditionByEmailAsync(string email)
+    {
+        await using var conn = await _db.OpenAsync();
+
+        await using var cmd = new MySqlCommand("SELECT PersonalCondition FROM Staff WHERE Mail = @mail LIMIT 1", conn);
+        cmd.Parameters.AddWithValue("@mail", email.Trim());
+        return await cmd.ExecuteScalarAsync() as string;
+    }
+
+    /// <summary>
+    /// Mail が一致する職員の、毎週決まって入れない曜日とシフト（WeekdayNg。例「土C」。いない・未登録なら null）。
+    /// シフト希望の画面で、その日を最初からグレーにするのに使う。
+    /// </summary>
+    public async Task<string?> GetWeekdayNgByEmailAsync(string email)
+    {
+        await using var conn = await _db.OpenAsync();
+
+        await using var cmd = new MySqlCommand("SELECT WeekdayNg FROM Staff WHERE Mail = @mail LIMIT 1", conn);
+        cmd.Parameters.AddWithValue("@mail", email.Trim());
+        return await cmd.ExecuteScalarAsync() as string;
+    }
+
+    /// <summary>
+    /// Mail が一致する職員が配分対象外（Exclude = 1）か。シフト希望の画面で本人に知らせるのに使う。
+    /// </summary>
+    public async Task<bool> IsExcludedByEmailAsync(string email)
+    {
+        await using var conn = await _db.OpenAsync();
+
+        await using var cmd = new MySqlCommand("SELECT COUNT(*) FROM Staff WHERE Mail = @mail AND Exclude <> 0", conn);
+        cmd.Parameters.AddWithValue("@mail", email.Trim());
+        return Convert.ToInt64(await cmd.ExecuteScalarAsync()) > 0;
+    }
+
+    /// <summary>
     /// Mail が一致する職員の ID（いなければ null）。
     /// </summary>
     public async Task<uint?> GetIdByEmailAsync(string email)
@@ -158,7 +196,8 @@ public class StaffDirectory
     /// passwordHash は新規登録で決めた初期パスワードのハッシュ（管理者・一般とも必須）。
     /// exclude が true なら配分対象外（Exclude = 1）で登録する。
     /// </summary>
-    public async Task<ulong> InsertAsync(string name, string mail, string? status, string? role, bool exclude, string passwordHash)
+    public async Task<ulong> InsertAsync(string name, string mail, string? status, string? role, string? condition,
+        int? weeklyMax, int? monthlyMax, string? weekdayNg, bool exclude, string? excludeReason, string passwordHash)
     {
         await using var conn = await _db.OpenAsync();
         // 同時に登録されても同じ ID にならないよう、最大 ID の読み出しから追加までを 1 つのトランザクションにする
@@ -168,13 +207,19 @@ public class StaffDirectory
         var newId = Convert.ToUInt64(await max.ExecuteScalarAsync()) + 1;
 
         await using var cmd = new MySqlCommand(
-            "INSERT INTO Staff (ID, Name, Mail, Status, Role, Exclude, Password) VALUES (@id, @name, @mail, @status, @role, @exclude, @pw)", conn, tx);
+            "INSERT INTO Staff (ID, Name, Mail, Status, Role, PersonalCondition, WeeklyMax, MonthlyMax, WeekdayNg, Exclude, ExcludeReason, Password) " +
+            "VALUES (@id, @name, @mail, @status, @role, @condition, @weekly, @monthly, @weekdayNg, @exclude, @reason, @pw)", conn, tx);
         cmd.Parameters.AddWithValue("@id", newId);
         cmd.Parameters.AddWithValue("@name", name);
         cmd.Parameters.AddWithValue("@mail", mail);
         cmd.Parameters.AddWithValue("@status", (object?)status ?? DBNull.Value);
         cmd.Parameters.AddWithValue("@role", (object?)role ?? DBNull.Value);
+        cmd.Parameters.AddWithValue("@condition", (object?)condition ?? DBNull.Value);
         cmd.Parameters.AddWithValue("@exclude", exclude ? 1 : 0);
+        cmd.Parameters.AddWithValue("@weekly", (object?)weeklyMax ?? DBNull.Value);
+        cmd.Parameters.AddWithValue("@monthly", (object?)monthlyMax ?? DBNull.Value);
+        cmd.Parameters.AddWithValue("@weekdayNg", (object?)weekdayNg ?? DBNull.Value);
+        cmd.Parameters.AddWithValue("@reason", (object?)excludeReason ?? DBNull.Value);
         cmd.Parameters.AddWithValue("@pw", passwordHash);
         await cmd.ExecuteNonQueryAsync();
         await tx.CommitAsync();
@@ -200,10 +245,11 @@ public class StaffDirectory
     }
 
     /// <summary>
-    /// データベース管理の編集：ID の行の Name・Mail・Status・Role・Exclude（配分対象外）を書き換える（ID と Password は変えない）。
-    /// 該当する行がなければ false。
+    /// データベース管理の編集：ID の行の Name・Mail・Status・Role・PersonalCondition（個人条件）・WeeklyMax / MonthlyMax（回数の上限）・WeekdayNg（曜日別）・Exclude（配分対象外）・ExcludeReason（免除理由）を書き換える
+    /// （ID と Password は変えない）。該当する行がなければ false。
     /// </summary>
-    public async Task<bool> UpdateAsync(uint id, string name, string mail, string? status, string? role, bool exclude)
+    public async Task<bool> UpdateAsync(uint id, string name, string mail, string? status, string? role, string? condition,
+        int? weeklyMax, int? monthlyMax, string? weekdayNg, bool exclude, string? excludeReason)
     {
         await using var conn = await _db.OpenAsync();
 
@@ -212,12 +258,19 @@ public class StaffDirectory
         if (Convert.ToInt64(await exists.ExecuteScalarAsync()) == 0) return false;
 
         await using var cmd = new MySqlCommand(
-            "UPDATE Staff SET Name = @name, Mail = @mail, Status = @status, Role = @role, Exclude = @exclude WHERE ID = @id", conn);
+            "UPDATE Staff SET Name = @name, Mail = @mail, Status = @status, Role = @role, PersonalCondition = @condition, " +
+            "WeeklyMax = @weekly, MonthlyMax = @monthly, WeekdayNg = @weekdayNg, Exclude = @exclude, ExcludeReason = @reason " +
+            "WHERE ID = @id", conn);
         cmd.Parameters.AddWithValue("@name", name);
         cmd.Parameters.AddWithValue("@mail", mail);
         cmd.Parameters.AddWithValue("@status", (object?)status ?? DBNull.Value);
         cmd.Parameters.AddWithValue("@role", (object?)role ?? DBNull.Value);
+        cmd.Parameters.AddWithValue("@condition", (object?)condition ?? DBNull.Value);
         cmd.Parameters.AddWithValue("@exclude", exclude ? 1 : 0);
+        cmd.Parameters.AddWithValue("@weekly", (object?)weeklyMax ?? DBNull.Value);
+        cmd.Parameters.AddWithValue("@monthly", (object?)monthlyMax ?? DBNull.Value);
+        cmd.Parameters.AddWithValue("@weekdayNg", (object?)weekdayNg ?? DBNull.Value);
+        cmd.Parameters.AddWithValue("@reason", (object?)excludeReason ?? DBNull.Value);
         cmd.Parameters.AddWithValue("@id", id);
         await cmd.ExecuteNonQueryAsync();
         return true;

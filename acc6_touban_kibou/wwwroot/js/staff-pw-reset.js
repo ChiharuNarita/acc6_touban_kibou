@@ -10,9 +10,26 @@
     const error = document.getElementById('pw-reset-error');
     let target = {};
 
+    // 画面を切り替え、エンターキーで押されるボタンにフォーカスを移す（確認画面は「確定」）
     function showStep(step) {
         dialog.querySelectorAll('.dialog-step').forEach(el => { el.hidden = el.dataset.step !== step; });
+        if (step === 'confirm') document.getElementById('pw-reset-submit').focus();
+        else pw.focus();
     }
+
+    // エンターキー：入力画面では「確認」、確認画面では「確定」を押したのと同じにする。
+    // ブラウザ任せにすると、確認画面を飛ばして「確定」が押されてしまうため、必ず止める。
+    // ボタンにフォーカスがあるときは、そのボタンが押される。日本語の変換を確定するエンターは無視する
+    dialog.addEventListener('keydown', e => {
+        if (e.key !== 'Enter' || e.isComposing || e.keyCode === 229) return;
+        if (e.target.closest('button')) return;
+        e.preventDefault();
+        if (!dialog.querySelector('[data-step="edit"]').hidden) {
+            dialog.querySelector('[data-step="edit"] [data-action="confirm"]').click();
+        } else {
+            document.getElementById('pw-reset-submit').click();
+        }
+    });
 
     document.querySelectorAll('.staff-pw-reset').forEach(btn => {
         btn.addEventListener('click', () => {
@@ -24,9 +41,8 @@
             pw.value = '';
             pwConfirm.value = '';
             error.hidden = true;
-            showStep('edit');
             dialog.showModal();
-            pw.focus();
+            showStep('edit');
         });
     });
 

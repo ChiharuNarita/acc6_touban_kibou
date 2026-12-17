@@ -29,6 +29,7 @@ builder.Services.AddSingleton<AppStore>();
 builder.Services.AddSingleton<UntenToubanDb>();
 builder.Services.AddSingleton<StaffDirectory>();
 builder.Services.AddSingleton<ShiftRequestStore>();
+builder.Services.AddSingleton<PatrolShiftStore>();
 builder.Services.AddSession(options =>
 {
     options.IdleTimeout = TimeSpan.FromHours(2);

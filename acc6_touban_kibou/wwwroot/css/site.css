@@ -677,6 +677,48 @@ button.admin-link {
   color: var(--muted);
 }
 
+/* 「入れるシフト」と、その右の「休日なし」 */
+.pattern-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.75rem 2.5rem;
+  margin: 0 0 1rem;
+}
+
+.pattern-row .pattern {
+  margin: 0;
+}
+
+.no-holiday-note {
+  font-size: 0.9rem;
+}
+
+/* 月の見出しと、最初の月の右上の「全日程ON / OFF」 */
+.month-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+  margin-bottom: 0.6rem;
+}
+
+.month-title h2 {
+  margin: 0;
+}
+
+.calendar-tools-buttons {
+  display: flex;
+  margin-left: auto;
+  gap: 0.6rem;
+}
+
+.calendar-tools-buttons .btn {
+  min-width: 7rem;
+  text-align: center;
+}
+
 /* この期に提出済みのとき、前回の内容を表示していることを知らせる帯 */
 .previous-note {
   margin: 0 0 1rem;
@@ -794,11 +836,6 @@ button.admin-link {
   background: #ffffff;
 }
 
-/* 「入れるシフト」でチェックしていないシフトのボタンは表示しない */
-.shift-btn[hidden] {
-  display: none;
-}
-
 /* 確認ページ・管理者ページの表 */
 .summary {
   display: grid;
@@ -862,6 +899,12 @@ button.admin-link {
   max-width: 100%;
   min-width: 0;
   margin: 0 auto;
+  table-layout: fixed;
+}
+
+/* 日付の列だけ幅を決め、残りを昼・準夜・夜で等分する（見出しの文字数で幅が変わらない） */
+.confirm-page .confirm-table th:first-child {
+  width: 11rem;
 }
 
 .confirm-page .confirm-table th,
@@ -907,6 +950,151 @@ button.admin-link {
   color: var(--sat);
 }
 
+/* パトロールシフト：日付を縦に並べた表。日付の列は幅をそろえ、担当者と「シフトを追加」を横に並べる */
+.patrol-table {
+  width: 100%;
+  max-width: 46rem;
+  min-width: 0;
+  table-layout: fixed;
+}
+
+.patrol-table th:first-child {
+  width: 11rem;
+}
+
+.patrol-cell {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem 0.6rem;
+}
+
+.patrol-member {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.15rem 0.3rem 0.15rem 0.75rem;
+  border-radius: 999px;
+  background: var(--primary-tint);
+  color: var(--success-text);
+  font-weight: 700;
+}
+
+.patrol-remove {
+  width: 1.5rem;
+  height: 1.5rem;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: none;
+  color: var(--muted);
+  font-size: 1.1rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.patrol-remove:hover {
+  background: var(--error-bg);
+  color: var(--error-text);
+}
+
+.patrol-add[hidden] {
+  display: none;
+}
+
+.patrol-select {
+  width: auto;
+  max-width: 100%;
+  padding: 0.25rem 0.5rem;
+}
+
+/* 提出状況の「入れない日」のうち、パトロールシフトの日（丸一日入れない） */
+.patrol-ng {
+  color: #c62828;
+  font-weight: 700;
+}
+
+.status-box > .patrol-legend {
+  margin: 0 0 0.6rem;
+  font-size: 0.9rem;
+}
+
+/* 管理者ページの提出状況の一番上に出す、今のパトロールシフト */
+.patrol-summary {
+  margin-bottom: 1rem;
+}
+
+.patrol-summary > p {
+  margin: 0;
+}
+
+.patrol-summary-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 0.75rem;
+}
+
+.patrol-summary-title h3 {
+  margin: 0;
+  font-size: 1.05rem;
+}
+
+.patrol-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(15rem, 100%), 1fr));
+  gap: 0.5rem;
+  margin: 0;
+}
+
+.patrol-day {
+  display: flex;
+  border: 1px solid var(--border);
+}
+
+.patrol-day dt {
+  flex: 0 0 6.5rem;
+  padding: 0.35rem 0.6rem;
+  background: var(--surface);
+  white-space: nowrap;
+}
+
+.patrol-day.sun dt {
+  background: var(--sun-bg);
+  color: var(--sun);
+}
+
+.patrol-day.sat dt {
+  background: var(--sat-bg);
+  color: var(--sat);
+}
+
+.patrol-day dd {
+  min-width: 0;
+  margin: 0;
+  padding: 0.35rem 0.6rem;
+}
+
+.patrol-day dd span {
+  display: block;
+}
+
+.patrol-error {
+  margin: 0.3rem 0 0;
+}
+
+@media (max-width: 640px) {
+  .patrol-table th,
+  .patrol-table td {
+    padding: 0.4rem 0.5rem;
+  }
+
+  .patrol-table th:first-child {
+    width: 8rem;
+  }
+}
+
 /* 管理者ページ */
 /* 受付期間の現在の設定（タイトル行の下に 1 行で） */
 .current-period {
@@ -925,6 +1113,7 @@ button.admin-link {
 
 .page-title-row h1 {
   margin: 0;
+  white-space: nowrap;
 }
 
 .page-title-row form {
@@ -937,6 +1126,14 @@ button.admin-link {
   padding: 0.55rem 1rem;
   font-size: 1rem;
   text-align: center;
+}
+
+/* 画面が少し狭いときは、タイトル行のボタンを文字の幅まで縮めて 1 行に収める */
+@media (max-width: 1100px) {
+  .title-actions .btn-confirm.btn-shift-request {
+    min-width: 0;
+    white-space: nowrap;
+  }
 }
 
 /* 管理者ページ：左にお知らせ、右に受付期間。高さはそろえず、それぞれ中身の高さにする */
@@ -1190,6 +1387,12 @@ button.admin-link {
   text-align: center;
 }
 
+/* 個人条件の欄は、免除理由が長いときに折り返す */
+.staff-table .condition-col {
+  min-width: 12rem;
+  overflow-wrap: anywhere;
+}
+
 /* 配分対象外（編集モーダルで「シフト配分に含めない」にした職員）の行はグレーにする。編集などのボタンはそのまま使える */
 .staff-table tbody tr.is-excluded td {
   background: #ecebe9;
@@ -1256,6 +1459,79 @@ button.admin-link {
   box-sizing: border-box;
 }
 
+/* 個人条件の下の「詳細設定」（右の列に置く）と、開いたときの回数の欄 */
+.detail-box {
+  grid-column: 2;
+}
+
+.staff-detail {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1.5rem;
+  margin-top: 0.6rem;
+}
+
+.staff-detail[hidden],
+.staff-fields .exclude-reason[hidden] {
+  display: none;
+}
+
+.staff-detail .text-input {
+  width: 4.5rem;
+}
+
+.staff-detail .field-note {
+  flex-basis: 100%;
+  margin: 0;
+}
+
+.weekday-box {
+  flex-basis: 100%;
+}
+
+.weekday-title {
+  margin: 0.25rem 0 0.4rem;
+  font-weight: 700;
+}
+
+.weekday-title .field-note {
+  display: block;
+  font-weight: 400;
+}
+
+.weekday-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.3rem 1rem;
+  margin-bottom: 0.5rem;
+}
+
+.weekday-row .text-input {
+  width: 6rem;
+}
+
+.weekday-row .check {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  white-space: nowrap;
+}
+
+/* シフト希望の画面：配分対象外の人への知らせ */
+.exclude-notice {
+  margin: 0 0 1rem;
+  padding: 0.75rem 1rem;
+  border-left: 4px solid var(--error-text);
+  background: var(--error-bg);
+  color: var(--error-text);
+}
+
+.staff-fields .exclude-reason {
+  margin-top: 0.5rem;
+}
+
 /* 赤のボタン（ユーザーの削除） */
 .btn.btn-danger {
   border-color: #b8433a;
@@ -1303,6 +1579,11 @@ button.link-danger[hidden] {
 
 .dialog-actions .btn[hidden] {
   display: none;
+}
+
+/* 新規登録のとき（「このユーザーを削除」がない）は、キャンセルを左下に置く */
+.dialog-actions .link-danger[hidden] + [data-action="cancel"] {
+  margin-right: auto;
 }
 
 /* 初期パスワードの欄は、一般 → 管理者にするときだけ出す（.field-label の display より hidden を優先） */
@@ -1545,8 +1826,12 @@ button.link-danger[hidden] {
 
   .page-title-row .title-actions > *,
   .page-title-row .title-actions form .btn {
-    flex: 1 1 0;
-    width: 100%;
+    flex: 1 1 auto;
+    width: auto;
+  }
+
+  .page-title-row .title-actions form {
+    display: flex;
   }
 
   .page-title-row .btn-confirm.btn-shift-request {
@@ -1586,7 +1871,7 @@ button.link-danger[hidden] {
 
   .confirm-page .confirm-table td:first-child,
   .confirm-page .confirm-table th:first-child {
-    width: 1%;
+    width: 8.5rem;
     padding-left: 0.6rem;
     padding-right: 0.6rem;
     white-space: nowrap;

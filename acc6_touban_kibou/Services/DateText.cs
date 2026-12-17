@@ -28,6 +28,10 @@ public static class DateText
 
     public static string Iso(DateOnly date) => date.ToString("yyyy-MM-dd");
 
+    // 休日（土曜・日曜・祝日）。シフト希望の画面の「休日なし」でグレーにする日
+    public static bool IsHoliday(DateOnly date) =>
+        date.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday || JapaneseHolidays.GetName(date) != null;
+
     // 日本時間の今（サーバーのタイムゾーン設定によらず、提出締切の判定は日本時間で行う）
     public static DateTime JapanNow() =>
         TimeZoneInfo.ConvertTimeBySystemTimeZoneId(DateTime.UtcNow, "Asia/Tokyo");

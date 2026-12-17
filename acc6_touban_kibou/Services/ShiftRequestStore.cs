@@ -125,18 +125,15 @@ public class ShiftRequestStore
 
     /// <summary>
     /// シフトごとの入れない日を 1 つの並びにまとめる。日付順で、同じ日は A → B → C の順。
-    /// 例: A が 11/1・11/2、C が 11/1 → 11/1A, 11/1C, 11/2A（日付の書き方は dateText、シフトの書き方は shiftText で決める。
-    /// shiftText を省くと記号のまま）
+    /// 例: A が 11/1・11/2、C が 11/1 → 11/1A, 11/1C, 11/2A（日付の書き方は dateText で決める）。DB に保存する形で、すべてに入れない日も記号を省かない
     /// </summary>
-    public static List<string> UnavailableTokens(IReadOnlyDictionary<string, List<DateOnly>> unavailable,
-        Func<DateOnly, string> dateText, Func<string, string>? shiftText = null)
+    public static List<string> UnavailableTokens(IReadOnlyDictionary<string, List<DateOnly>> unavailable, Func<DateOnly, string> dateText)
     {
-        shiftText ??= code => code;
         return ShiftCodes.All
             .SelectMany((code, order) => (unavailable.TryGetValue(code, out var days) ? days : new List<DateOnly>())
                 .Distinct().Select(d => (Date: d, Order: order, Code: code)))
             .OrderBy(t => t.Date).ThenBy(t => t.Order)
-            .Select(t => dateText(t.Date) + shiftText(t.Code))
+            .Select(t => dateText(t.Date) + t.Code)
             .ToList();
     }
 

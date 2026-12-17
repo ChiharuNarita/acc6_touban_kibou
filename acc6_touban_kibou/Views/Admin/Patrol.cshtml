@@ -1,0 +1,86 @@
+@model PatrolViewModel
+@{
+    ViewData["Title"] = "パトロールシフト";
+    ViewData["User"] = Model.User;
+    ViewData["LogoutController"] = "Admin";
+    // 日曜・祝日はピンク、土曜は水色（シフト希望のカレンダーと同じ）
+    string DayClass(DateOnly date) =>
+        date.DayOfWeek == DayOfWeek.Sunday || JapaneseHolidays.GetName(date) != null ? "sun"
+        : date.DayOfWeek == DayOfWeek.Saturday ? "sat"
+        : "";
+}
+
+<div class="page-title-row">
+    <h1>パトロールシフト</h1>
+    <a class="btn btn-confirm btn-back btn-shift-request" asp-controller="Admin" asp-action="Index">管理者ページへ戻る</a>
+</div>
+
+@if (!Model.Settings.HasPeriod)
+{
+    <div class="card">
+        <p>受付期間が保存されていません。管理者ページで「期間を保存」すると、その期間のカレンダーが表示されます。</p>
+    </div>
+}
+else if (Model.Error != null)
+{
+    <p class="field-error">@Model.Error</p>
+}
+else
+{
+    var start = Model.Settings.PeriodStart!.Value;
+    var end = Model.Settings.PeriodEnd!.Value;
+    var months = Enumerable.Range(0, end.DayNumber - start.DayNumber + 1).Select(i => start.AddDays(i)).GroupBy(d => (d.Year, d.Month));
+
+    <p class="period">
+        <span>対象期間 ： @Model.Settings.PeriodLabel （@DateText.Format(start) ～ @DateText.Format(end)）</span>
+    </p>
+    <p class="help">「シフトを追加」を押してメンバーを選ぶと、その日に追加してすぐ保存します。名前の横の × で削除します。</p>
+
+    @* 追加・削除は patrol.js が 1 件ずつ送る（画面は切り替わらない）。このフォームは送り先と偽造防止トークンを持たせるだけ *@
+    <form id="patrol-form" method="post" data-add-url="@Url.Action("AddPatrol", "Admin")" data-delete-url="@Url.Action("DeletePatrol", "Admin")">
+        @Html.AntiForgeryToken()
+    </form>
+    <template id="patrol-select">
+        <select class="text-input patrol-select" aria-label="メンバー">
+            <option value="">メンバーを選択</option>
+            @foreach (var name in Model.Members)
+            {
+                <option value="@name">@name</option>
+            }
+        </select>
+    </template>
+
+    foreach (var month in months)
+    {
+        <section class="month">
+            <h2>@(month.Key.Year)年@(month.Key.Month)月</h2>
+            <table class="confirm-table patrol-table">
+                <thead>
+                    <tr><th>日付</th><th>パトロール担当</th></tr>
+                </thead>
+                <tbody>
+                    @foreach (var date in month)
+                    {
+                        <tr class="@DayClass(date)" data-date="@DateText.Iso(date)">
+                            <td>@DateText.FormatShort(date)</td>
+                            <td>
+                                <div class="patrol-cell">
+                                    @foreach (var s in Model.Shifts[date])
+                                    {
+                                        <span class="patrol-member" data-id="@s.Id" data-name="@s.Name">@s.Name<button type="button" class="patrol-remove" aria-label="@(s.Name)を削除" title="削除">×</button></span>
+                                    }
+                                    <button type="button" class="btn btn-small patrol-add" aria-label="@DateText.FormatShort(date) シフトを追加">シフトを追加</button>
+                                </div>
+                                <p class="field-error patrol-error" role="alert" hidden></p>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </section>
+    }
+}
+
+@section Scripts {
+    <script src="~/js/patrol.js" asp-append-version="true"></script>
+}

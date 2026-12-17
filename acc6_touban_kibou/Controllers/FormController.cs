@@ -65,20 +65,56 @@ public class FormController : Controller
             };
         }
 
-        // この期にまだ提出していなければ、「入れるシフト」は Staff の担当シフト（Status。例「A, B」）に合わせておく。
-        // 未設定・DB に届かないときは、全部（昼・準夜・夜）にチェックを入れておく
-        if (draft == null)
+        // 配分対象外の人には、そのことを画面の上に出す（提出は今まで通りできる）
+        var isExcluded = false;
+        try
         {
-            var shifts = new List<string>();
+            isExcluded = await _staff.IsExcludedByEmailAsync(email);
+        }
+        catch (MySqlException ex)
+        {
+            _logger.LogError(ex, "配分対象外かどうかを運転当番 DB から読めませんでした（{ErrorCode}）", ex.ErrorCode);
+        }
+
+        // 毎週決まって入れない曜日とシフト（Staff の詳細設定の曜日別）。まだ提出していない人は、その日を最初からグレーにする
+        var weekdayNg = new WeekdayNg();
+        if (settings.IsAccepting && !isClosed)
+        {
             try
             {
-                shifts = ShiftCodes.Parse(await _staff.GetStatusByEmailAsync(email));
+                weekdayNg = WeekdayNg.Parse(await _staff.GetWeekdayNgByEmailAsync(email));
             }
             catch (MySqlException ex)
             {
-                _logger.LogError(ex, "担当シフトを運転当番 DB から読めませんでした（{ErrorCode}）", ex.ErrorCode);
+                _logger.LogError(ex, "曜日別の登録を運転当番 DB から読めませんでした（{ErrorCode}）", ex.ErrorCode);
             }
-            draft = new ShiftRequest { Email = email, Shifts = shifts.Count > 0 ? shifts : ShiftCodes.All.ToList() };
+        }
+
+        // この期にまだ提出していなければ、「入れるシフト」は Staff の担当シフト（Status。例「A, B」）に合わせておく。
+        // 未設定・DB に届かないときは、全部（昼・準夜・夜）にチェックを入れておく。
+        // 個人条件（PersonalCondition）に「休日なし」がある人は、休日（土日祝）を最初からグレーにしておく
+        if (draft == null)
+        {
+            var shifts = new List<string>();
+            var noHoliday = false;
+            try
+            {
+                shifts = ShiftCodes.Parse(await _staff.GetStatusByEmailAsync(email));
+                noHoliday = (await _staff.GetConditionByEmailAsync(email))?.Contains("休日なし") == true;
+            }
+            catch (MySqlException ex)
+            {
+                _logger.LogError(ex, "担当シフト・個人条件を運転当番 DB から読めませんでした（{ErrorCode}）", ex.ErrorCode);
+            }
+            if (shifts.Count == 0) shifts = ShiftCodes.All.ToList();
+            draft = new ShiftRequest { Email = email, Shifts = shifts };
+            if (settings.HasPeriod)
+            {
+                draft.Unavailable = shifts.ToDictionary(c => c, _ => new List<DateOnly>());
+                for (var d = settings.PeriodStart!.Value; d <= settings.PeriodEnd!.Value; d = d.AddDays(1))
+                    foreach (var code in shifts)
+                        if ((noHoliday && DateText.IsHoliday(d)) || weekdayNg.IsNg(d, code)) draft.Unavailable[code].Add(d);
+            }
         }
 
         return View(new ShiftFormViewModel
@@ -86,6 +122,8 @@ public class FormController : Controller
             User = new UserInfo(email, name),
             Settings = settings,
             Draft = draft,
+            WeekdayNg = weekdayNg,
+            IsExcluded = isExcluded,
             // 締切後は、提出済みの人にだけカレンダー（表示のみ）を出す
             Months = settings.IsAccepting && (!isClosed || previous != null)
                 ? CalendarMonth.Build(settings.PeriodStart!.Value, settings.PeriodEnd!.Value)
