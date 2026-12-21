@@ -1753,7 +1753,7 @@ button.link-danger[hidden] {
   border-color: var(--back-edge);
 }
 
-/* 「CSVで出力」（赤）は、隣の「過去の記録を見る」と文字の太さをそろえる */
+/* 「CSVで出力」（グレー）は、隣の「過去の記録を見る」と文字の太さをそろえる */
 .btn.csv-export {
   font-weight: 700;
 }
