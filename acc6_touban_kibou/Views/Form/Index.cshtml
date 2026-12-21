@@ -91,7 +91,7 @@ else
         <div class="pattern-row">
             <fieldset class="pattern">
                 <legend>入れるシフト：</legend>
-                @* 昼（A）・準夜（B）・夜（C）を個別にチェックする。最初は前回の提出、まだなら Staff の担当シフト。決まらないときは全部にチェック *@
+                @* 昼（A）・準夜（B）・深夜（C）を個別にチェックする。最初は前回の提出、まだなら Staff の担当シフト。決まらないときは全部にチェック *@
                 @foreach (var code in ShiftCodes.All)
                 {
                     <label class="radio">
@@ -119,6 +119,10 @@ else
                 @if (Model.PreviousSubmittedAt == null)
                 {
                     @:（最初からグレーにしてあります。入れる日はボタンを押して戻せます）
+                }
+                else if (Model.WeekdayNgAdded)
+                {
+                    @:（提出後に条件が変わったため、該当する日をグレーにしてあります。まだ提出内容には反映されていません。確認して再提出してください）
                 }
             </p>
         }

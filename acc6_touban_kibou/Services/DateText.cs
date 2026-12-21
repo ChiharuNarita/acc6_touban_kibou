@@ -43,6 +43,6 @@ public static class DateText
     public static TimeOnly? ParseTime(string? text) =>
         TimeOnly.TryParseExact(text, "HH:mm", out var time) ? time : null;
 
-    // 入れるシフトの画面の書き方（例: 昼・準夜・夜）
+    // 入れるシフトの画面の書き方（例: 昼・準夜・深夜）
     public static string PatternText(IEnumerable<string>? shifts) => Models.ShiftCodes.Text(shifts);
 }

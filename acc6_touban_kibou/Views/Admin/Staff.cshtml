@@ -9,18 +9,18 @@
         var i = Model.Table!.Columns.IndexOf(column);
         return i < 0 ? null : row[i];
     }
-    // 表の「個人条件」の欄：個人条件・回数の上限・免除理由を 1 つにまとめる（例「シニア、週2まで、月8まで、土曜は夜NG、免除理由：長期出張」）
-    string ConditionSummary(string?[] row)
+    // 表の「個人条件」の欄：個人条件・回数の上限・免除理由を まとめ、1 条件ずつ改行して出す（例「シニア」「週2まで」「月8まで」「土曜は深夜NG」「免除理由：長期出張」）
+    List<string> ConditionItems(string?[] row)
     {
         var items = (Cell(row, "PersonalCondition") ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList();
         if (Cell(row, "WeeklyMax") is { Length: > 0 } weekly) items.Add($"週{weekly}まで");
         if (Cell(row, "MonthlyMax") is { Length: > 0 } monthly) items.Add($"月{monthly}まで");
         items.AddRange(WeekdayNg.Parse(Cell(row, "WeekdayNg")).Texts());
         if (Cell(row, "ExcludeReason") is { Length: > 0 } reason) items.Add($"免除理由：{reason}");
-        return string.Join("、", items);
+        return items;
     }
     // 1 列としては出さない列（「個人条件」の欄にまとめて出す）
-    var hiddenColumns = new[] { "WeeklyMax", "MonthlyMax", "WeekdayNg", "ExcludeReason" };
+    var hiddenColumns = new[] { "WeeklyMax", "MonthlyMax", "WeekdayNg", "WeekdayNgTime", "ExcludeReason" };
     // 表の見出し（DB の列名 → 日本語。ここにない列は DB の列名のまま出す）
     string Header(string column) => column switch
     {
@@ -81,11 +81,20 @@
                         @for (var i = 0; i < row.Length; i++)
                         {
                             if (hiddenColumns.Contains(table.Columns[i])) continue;
-                            <td class="@(i == conditionIndex ? "condition-col" : "nowrap")">
-                                @* NULL は空欄にする。Role の Admin は「管理者」、Status の記号は名前（A, B, C → 昼・準夜・夜）で表示する（DB の値はそのまま） *@
+                            if (i == conditionIndex)
+                            {
+                                <td class="condition-col">
+                                    @foreach (var item in ConditionItems(row))
+                                    {
+                                        <div>@item</div>
+                                    }
+                                </td>
+                                continue;
+                            }
+                            <td class="nowrap">
+                                @* NULL は空欄にする。Role の Admin は「管理者」、Status の記号は名前（A, B, C → 昼・準夜・深夜）で表示する（DB の値はそのまま） *@
                                 @(i == roleIndex && row[i] == UserDirectory.AdminRole ? "管理者"
                                     : i == statusIndex && !string.IsNullOrWhiteSpace(row[i]) ? ShiftCodes.Text(ShiftCodes.Parse(row[i]))
-                                    : i == conditionIndex ? ConditionSummary(row)
                                     : row[i])
                             </td>
                         }
@@ -136,12 +145,12 @@
                 <label class="field-label" for="staff-mail">メールアドレス</label>
                 <input id="staff-mail" name="mail" type="email" class="text-input" maxlength="255" required autocomplete="off" />
 
-                @* DB の Status。チェックした記号を「, 」区切りで入れる（昼 → A、準夜 → B、夜 → C。例 "A, B, C"）。1 つもなしは不可 *@
+                @* DB の Status。チェックした記号を「, 」区切りで入れる（昼 → A、準夜 → B、深夜 → C。例 "A, B, C"）。1 つもなしは不可 *@
                 <span class="field-label">担当シフト</span>
                 <div class="status-checks">
                     <label class="check"><input type="checkbox" id="staff-status-a" name="statusA" value="true" />昼</label>
                     <label class="check"><input type="checkbox" id="staff-status-b" name="statusB" value="true" />準夜</label>
-                    <label class="check"><input type="checkbox" id="staff-status-c" name="statusC" value="true" />夜</label>
+                    <label class="check"><input type="checkbox" id="staff-status-c" name="statusC" value="true" />深夜</label>
                 </div>
 
                 @* DB の Role。一般 → NULL、管理者 → "Admin" *@
@@ -165,7 +174,7 @@
                         <label>週 <input id="staff-weekly" name="weeklyMax" type="number" class="text-input" min="1" max="7" step="1" inputmode="numeric" autocomplete="off" /> 回まで</label>
                         <label>月 <input id="staff-monthly" name="monthlyMax" type="number" class="text-input" min="1" max="31" step="1" inputmode="numeric" autocomplete="off" /> 回まで</label>
                         <p class="field-note">空欄なら上限なしです。</p>
-                        @* 曜日別：毎週決まって入れないシフト。✓ が入れるシフトで、✓ のないシフトを NG として「土C,日ABC」の形で送る（DB の WeekdayNg） *@
+                        @* 曜日別：毎週決まって入れないシフト。✓ が入れるシフトで、✓ のないシフトを NG として「平C,土ABC」の形で送る。平日＝土日祝以外（DB の WeekdayNg） *@
                         <div class="weekday-box">
                             <p class="weekday-title">曜日別<span class="field-note">入れるシフトだけに ✓ を付けてください（✓ のないシフトは毎週 NG）。</span></p>
                             <input type="hidden" id="staff-weekday-ng" name="weekdayNg" />
@@ -175,16 +184,17 @@
                                 <div class="weekday-row">
                                     <select class="text-input" aria-label="曜日">
                                         <option value="">曜日</option>
-                                        @foreach (var w in "月火水木金土日")
+                                        @foreach (var d in WeekdayNg.Days)
                                         {
-                                            <option value="@w">@(w)曜</option>
+                                            <option value="@d.Key">@d.Label</option>
                                         }
                                     </select>
                                     @foreach (var code in ShiftCodes.All)
                                     {
                                         <label class="check"><input type="checkbox" value="@code" checked />@ShiftCodes.Name(code)</label>
                                     }
-                                    <button type="button" class="patrol-remove" title="削除" aria-label="この曜日を削除">×</button>
+                                    @* × は「入れない」の印と紛らわしいので、文字で「削除」と出す *@
+                                    <button type="button" class="link-danger weekday-remove" aria-label="この曜日の条件を削除">削除</button>
                                 </div>
                             </template>
                         </div>

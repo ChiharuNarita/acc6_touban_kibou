@@ -1,4 +1,4 @@
-// 希望調査フォーム：昼（A）・準夜（B）・夜（C）ボタンの切り替えと、送信用の hidden 項目の作成
+// 希望調査フォーム：昼（A）・準夜（B）・深夜（C）ボタンの切り替えと、送信用の hidden 項目の作成
 (function () {
   const form = document.getElementById('shift-form');
   if (!form) return;

@@ -35,7 +35,7 @@
     const statusValue = () => [[statusA, 'A'], [statusB, 'B'], [statusC, 'C']]
         .filter(([c]) => c.checked).map(([, code]) => code).join(', ');
     // シフトの記号と画面の名前
-    const shiftNames = { A: '昼', B: '準夜', C: '夜' };
+    const shiftNames = { A: '昼', B: '準夜', C: '深夜' };
     const roleText = value => value === 'Admin' ? '管理者' : '一般';
     // 個人条件（任意）：チェックしたものを「, 」区切りにする（サーバー側の ConditionValue と同じ）。確認画面では、なしは「なし」と出す
     const conditionValue = () => [[condSenior, 'シニア'], [condNoHoliday, '休日なし']]
@@ -47,8 +47,10 @@
     const limitText = value => value ? `${value} 回まで` : '上限なし';
     const reasonText = (excluded, reason) => !excluded ? '－' : reason || '（記入なし）';
 
-    // 曜日別：1 行が 1 つの曜日。✓ のないシフトを NG として「土C,日ABC」の形（DB の WeekdayNg）にする
-    const weekDays = '月火水木金土日';
+    // 曜日別：1 行が 1 つの曜日（または平日・土日祝）。✓ のないシフトを NG として「平C,土ABC」の形（DB の WeekdayNg）にする。
+    // 選べるもの・並び・名前は、プルダウンの選択肢（サーバー側の WeekdayNg.Days）から取る
+    const dayLabels = new Map(Array.from(weekdayTemplate.content.querySelectorAll('option'))
+        .filter(o => o.value).map(o => [o.value, o.textContent.trim()]));
     function addWeekdayRow(day, ngCodes) {
         const row = weekdayTemplate.content.firstElementChild.cloneNode(true);
         row.querySelector('select').value = day;
@@ -58,7 +60,7 @@
     }
     document.getElementById('weekday-add').addEventListener('click', () => addWeekdayRow('', '').querySelector('select').focus());
     weekdayRows.addEventListener('click', e => {
-        if (!e.target.closest('.patrol-remove')) return;
+        if (!e.target.closest('.weekday-remove')) return;
         e.target.closest('.weekday-row').remove();
         document.getElementById('weekday-add').focus();
     });
@@ -68,16 +70,16 @@
         for (const row of weekdayRows.children) {
             const day = row.querySelector('select').value;
             const codes = Array.from(row.querySelectorAll('input')).filter(c => !c.checked).map(c => c.value).join('');
-            if (!day) return { error: '曜日別の曜日を選んでください。使わない行は × で削除してください。' };
-            if (ng.has(day)) return { error: `曜日別に${day}曜が 2 つあります。1 つにまとめてください。` };
-            if (!codes) return { error: `曜日別の${day}曜は、すべてのシフトに ✓ が入っています。入れないシフトの ✓ を外してください。` };
+            if (!day) return { error: '曜日別の曜日を選んでください。使わない行は「削除」で消してください。' };
+            if (ng.has(day)) return { error: `曜日別に${dayLabels.get(day)}が 2 つあります。1 つにまとめてください。` };
+            if (!codes) return { error: `曜日別の${dayLabels.get(day)}は、すべてのシフトに ✓ が入っています。入れないシフトの ✓ を外してください。` };
             ng.set(day, codes);
         }
-        return { error: '', value: Array.from(weekDays).filter(d => ng.has(d)).map(d => d + ng.get(d)).join(',') };
+        return { error: '', value: Array.from(dayLabels.keys()).filter(d => ng.has(d)).map(d => d + ng.get(d)).join(',') };
     }
-    // 確認画面での表示（"土C,日ABC" → 土曜は夜NG、日曜は終日NG）
+    // 確認画面での表示（"平C,土ABC" → 平日は深夜NG、土曜は終日NG。1 条件ずつ改行する）
     const weekdayText = value => value ? value.split(',').map(t =>
-        `${t[0]}曜は${t.length === 4 ? '終日' : Array.from(t.slice(1), c => shiftNames[c]).join('・')}NG`).join('、') : 'なし';
+        `${dayLabels.get(t[0]) || t[0]}は${t.length === 4 ? '終日' : Array.from(t.slice(1), c => shiftNames[c]).join('・')}NG`).join('\n') : 'なし';
 
     function showDetail(show) {
         detail.hidden = !show;
@@ -85,8 +87,21 @@
     }
     detailToggle.addEventListener('click', () => {
         showDetail(detail.hidden);
-        if (!detail.hidden) weekly.focus();
+        if (detail.hidden) return;
+        weekly.focus({ preventScroll: true });
+        detail.parentElement.scrollIntoView({ block: 'nearest' });
     });
+
+    // 入力欄の高さを、詳細設定と免除理由を閉じたときの高さに決める（開いてもモーダルの大きさが変わらず、中でスクロールする）
+    const fields = form.querySelector('.staff-fields');
+    function fixFieldsHeight() {
+        const shown = [detail, excludeReason].filter(el => !el.hidden);
+        shown.forEach(el => { el.hidden = true; });
+        fields.style.height = '';
+        fields.style.height = `${fields.offsetHeight}px`;
+        shown.forEach(el => { el.hidden = false; });
+        fields.scrollTop = 0;
+    }
 
     // 免除理由は、配分対象外にチェックがあるときだけ出す（外しても書いた文は残し、送信時にサーバー側で捨てる）
     function updateReason() { excludeReason.hidden = !exclude.checked; }
@@ -95,7 +110,7 @@
         if (exclude.checked) excludeReason.focus();
     });
 
-    // 確認画面での担当シフトの表示（"A" → 昼、"A, B, C" → 昼・準夜・夜）
+    // 確認画面での担当シフトの表示（"A" → 昼、"A, B, C" → 昼・準夜・深夜）
     const shiftText = value => value.split(',').map(s => s.trim()).filter(s => s).map(s => shiftNames[s] || s).join('・');
 
     // 新規登録のときだけ（管理者・一般とも）、初期パスワードの欄を出す（隠すときは値も消して送らない）
@@ -170,6 +185,7 @@
         editError.hidden = true;
         dialog.showModal();
         showStep('edit');
+        fixFieldsHeight();
     }
 
     document.querySelectorAll('.staff-edit').forEach(btn => {

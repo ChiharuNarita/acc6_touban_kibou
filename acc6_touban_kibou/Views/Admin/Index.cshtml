@@ -6,11 +6,10 @@
 }
 
 @* 「シフト希望を提出」は、ほかのページの「管理者ページへ戻る」と同じく、タイトル行の右端に置く。
-   「パトロールシフト」「データベース管理」はその左に同じ大きさで並べる *@
+   「データベース管理」はその左に同じ大きさで並べる（パトロールシフトの画面へは、提出状況の「追加」「編集」から行く） *@
 <div class="page-title-row">
     <h1>管理者ページ</h1>
     <div class="title-actions">
-        <a class="btn btn-confirm btn-shift-request" asp-controller="Admin" asp-action="Patrol"><partial name="_Icon" model="@("patrol")" />パトロールシフト</a>
         <a class="btn btn-confirm btn-shift-request" asp-controller="Admin" asp-action="Staff"><partial name="_Icon" model="@("database")" />データベース管理</a>
         <form asp-controller="Admin" asp-action="ShiftForm" method="post">
             <button type="submit" class="btn btn-confirm btn-shift-request"><partial name="_Icon" model="@("calendar")" />シフト希望を提出</button>
@@ -131,7 +130,7 @@
 </div>
 
 <section class="admin-section">
-    @* 右端に「過去の記録を見る」（ブラウン）と「CSVで出力」（緑）。過去の期を表示しているときは「現在の期に戻る」も出す。
+    @* 右端に「過去の記録を見る」（ブラウン）と「CSVで出力」（赤）。過去の期を表示しているときは「現在の期に戻る」も出す。
        CSV は今表示している期の分だけを出力する *@
     <div class="section-title-row">
         <h2><partial name="_Icon" model="@("list")" />@(Model.IsHistory ? "過去の記録" : "提出状況")@(Model.ViewYear is int vy && Model.ViewNo is int vn ? $" （{PeriodText.FiscalLabel(vy, vn)} ・ {Model.Requests.Count}件）" : "")</h2>
@@ -143,7 +142,7 @@
             <button type="button" class="btn btn-brown history-open">過去の記録を見る</button>
             @if (Model.ViewYear is int cy && Model.ViewNo is int cn && Model.RequestsError == null)
             {
-                <button type="button" class="btn btn-primary csv-export"
+                <button type="button" class="btn btn-danger csv-export"
                         data-url="@Url.Action("ExportCsv", "Admin", new { year = cy, no = cn })"
                         data-filename-base="@ShiftRequestStore.CsvFileBase(cy, cn)">CSVで出力</button>
             }
@@ -155,7 +154,8 @@
         <div class="card patrol-summary">
             <div class="patrol-summary-title">
                 <h3><partial name="_Icon" model="@("patrol")" />パトロールシフト</h3>
-                <a class="btn btn-small" asp-controller="Admin" asp-action="Patrol">編集</a>
+                @* 1 件もなければ「追加」、あれば「編集」（読めなかったときも「編集」） *@
+                <a class="btn btn-primary btn-small" asp-controller="Admin" asp-action="Patrol" aria-label="パトロールシフトを@(Model.PatrolError == null && Model.PatrolShifts.Count == 0 ? "追加" : "編集")">@(Model.PatrolError == null && Model.PatrolShifts.Count == 0 ? "追加" : "編集")</a>
             </div>
             @if (Model.PatrolError != null)
             {
@@ -218,7 +218,7 @@
                     <th class="nowrap">氏名</th>
                     <th class="nowrap">メールアドレス</th>
                     <th class="nowrap">シフト</th>
-                    <th class="days-col">入れない日</th>
+                    <th class="days-col">NG日</th>
                     <th class="nowrap">最終送信日時</th>
                 </tr>
             </thead>

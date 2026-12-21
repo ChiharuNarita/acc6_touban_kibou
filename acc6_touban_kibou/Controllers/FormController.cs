@@ -52,6 +52,7 @@ public class FormController : Controller
                 previousError = "データベースに接続できないため、前回の提出内容を表示できません。";
             }
         }
+        var fromPrevious = draft == null && previous != null;
         if (draft == null && previous != null)
         {
             draft = new ShiftRequest
@@ -76,13 +77,21 @@ public class FormController : Controller
             _logger.LogError(ex, "配分対象外かどうかを運転当番 DB から読めませんでした（{ErrorCode}）", ex.ErrorCode);
         }
 
-        // 毎週決まって入れない曜日とシフト（Staff の詳細設定の曜日別）。まだ提出していない人は、その日を最初からグレーにする
+        // 毎週決まって入れない曜日とシフト（Staff の詳細設定の曜日別）。まだ提出していない人は、その日を最初からグレーにする。
+        // 提出済みの人は、提出より後に条件が変わったときだけ、提出した内容にその日のグレーを足す（再提出したあとは本人の内容を優先する）
         var weekdayNg = new WeekdayNg();
+        var weekdayNgAdded = false;
         if (settings.IsAccepting && !isClosed)
         {
             try
             {
-                weekdayNg = WeekdayNg.Parse(await _staff.GetWeekdayNgByEmailAsync(email));
+                var (text, changedAt) = await _staff.GetWeekdayNgByEmailAsync(email);
+                weekdayNg = WeekdayNg.Parse(text);
+                if (fromPrevious && !weekdayNg.IsEmpty && changedAt > previous!.UpdateTime)
+                {
+                    weekdayNg.AddTo(draft!.Unavailable, draft.Shifts, settings.PeriodStart!.Value, settings.PeriodEnd!.Value);
+                    weekdayNgAdded = true;
+                }
             }
             catch (MySqlException ex)
             {
@@ -91,7 +100,7 @@ public class FormController : Controller
         }
 
         // この期にまだ提出していなければ、「入れるシフト」は Staff の担当シフト（Status。例「A, B」）に合わせておく。
-        // 未設定・DB に届かないときは、全部（昼・準夜・夜）にチェックを入れておく。
+        // 未設定・DB に届かないときは、全部（昼・準夜・深夜）にチェックを入れておく。
         // 個人条件（PersonalCondition）に「休日なし」がある人は、休日（土日祝）を最初からグレーにしておく
         if (draft == null)
         {
@@ -123,6 +132,7 @@ public class FormController : Controller
             Settings = settings,
             Draft = draft,
             WeekdayNg = weekdayNg,
+            WeekdayNgAdded = weekdayNgAdded,
             IsExcluded = isExcluded,
             // 締切後は、提出済みの人にだけカレンダー（表示のみ）を出す
             Months = settings.IsAccepting && (!isClosed || previous != null)

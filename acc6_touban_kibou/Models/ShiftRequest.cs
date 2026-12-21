@@ -2,7 +2,7 @@ namespace acc6_touban_kibou.Models;
 
 /// <summary>
 /// シフトの記号と、画面に出す名前。DB（Staff.Status・ShiftRequest.Pattern / Unavailable）と CSV には記号（A・B・C）で書き、
-/// 画面には名前（昼・準夜・夜）で出す。並び順は All の順（A → B → C）。
+/// 画面には名前（昼・準夜・深夜）で出す。並び順は All の順（A → B → C）。
 /// </summary>
 public static class ShiftCodes
 {
@@ -12,7 +12,7 @@ public static class ShiftCodes
     {
         "A" => "昼",
         "B" => "準夜",
-        "C" => "夜",
+        "C" => "深夜",
         _ => code
     };
 
@@ -32,7 +32,7 @@ public static class ShiftCodes
     // DB の Pattern 列・CSV の書き方（例: "A,B,C"）
     public static string Format(IEnumerable<string> codes) => string.Join(",", Normalize(codes));
 
-    // 画面の書き方（例: "昼・準夜・夜"）。1 つもなければ「未選択」
+    // 画面の書き方（例: "昼・準夜・深夜"）。1 つもなければ「未選択」
     public static string Text(IEnumerable<string>? codes)
     {
         var list = Normalize(codes);

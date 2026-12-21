@@ -4,8 +4,9 @@ namespace acc6_touban_kibou.Services;
 
 public record StaffMember(string Name, string Mail);
 
-// 職員の一覧（Status は担当シフト「A」または「A, B」、Exclude は配分対象外 = シフト配分に含めない）
-public record StaffListItem(string Name, string Mail, string? Status, bool Exclude);
+// 職員の一覧（Status は担当シフト「A」または「A, B」、Exclude は配分対象外 = シフト配分に含めない、
+// WeeklyMax・MonthlyMax は週・月の回数の上限で、上限なしは null）
+public record StaffListItem(string Name, string Mail, string? Status, bool Exclude, int? WeeklyMax, int? MonthlyMax);
 
 // ログインの照合に使う：Role（管理者は "Admin"）と、ハッシュ化したパスワード
 public record StaffAccount(string Name, string Mail, string? Role, string? PasswordHash);
@@ -96,19 +97,21 @@ public class StaffDirectory
     }
 
     /// <summary>
-    /// Staff の全員の氏名・メールアドレス・担当シフト（Status）・配分対象外（Exclude）を ID 順に返す
-    /// （提出状況の CSV で、まだ提出していない人を担当シフト付きで並べ、配分対象外の人を除くのに使う）。
+    /// Staff の全員の氏名・メールアドレス・担当シフト（Status）・配分対象外（Exclude）・回数の上限（WeeklyMax / MonthlyMax）を ID 順に返す
+    /// （提出状況の CSV で、まだ提出していない人を担当シフト付きで並べ、配分対象外の人を除き、回数の上限を書くのに使う）。
     /// </summary>
     public async Task<List<StaffListItem>> GetMembersAsync()
     {
         await using var conn = await _db.OpenAsync();
 
-        await using var cmd = new MySqlCommand("SELECT Name, Mail, Status, Exclude FROM Staff ORDER BY ID", conn);
+        await using var cmd = new MySqlCommand("SELECT Name, Mail, Status, Exclude, WeeklyMax, MonthlyMax FROM Staff ORDER BY ID", conn);
         var list = new List<StaffListItem>();
         await using var reader = await cmd.ExecuteReaderAsync();
         while (await reader.ReadAsync())
             list.Add(new StaffListItem(reader.GetString(0), reader.GetString(1).Trim(),
-                reader.IsDBNull(2) ? null : reader.GetString(2), Convert.ToInt32(reader.GetValue(3)) != 0));
+                reader.IsDBNull(2) ? null : reader.GetString(2), Convert.ToInt32(reader.GetValue(3)) != 0,
+                reader.IsDBNull(4) ? null : Convert.ToInt32(reader.GetValue(4)),
+                reader.IsDBNull(5) ? null : Convert.ToInt32(reader.GetValue(5))));
         return list;
     }
 
@@ -139,16 +142,18 @@ public class StaffDirectory
     }
 
     /// <summary>
-    /// Mail が一致する職員の、毎週決まって入れない曜日とシフト（WeekdayNg。例「土C」。いない・未登録なら null）。
+    /// Mail が一致する職員の、毎週決まって入れない曜日とシフト（WeekdayNg。例「土C」。いない・未登録なら null）と、それを最後に変えた日時。
     /// シフト希望の画面で、その日を最初からグレーにするのに使う。
     /// </summary>
-    public async Task<string?> GetWeekdayNgByEmailAsync(string email)
+    public async Task<(string? Text, DateTime? ChangedAt)> GetWeekdayNgByEmailAsync(string email)
     {
         await using var conn = await _db.OpenAsync();
 
-        await using var cmd = new MySqlCommand("SELECT WeekdayNg FROM Staff WHERE Mail = @mail LIMIT 1", conn);
+        await using var cmd = new MySqlCommand("SELECT WeekdayNg, WeekdayNgTime FROM Staff WHERE Mail = @mail LIMIT 1", conn);
         cmd.Parameters.AddWithValue("@mail", email.Trim());
-        return await cmd.ExecuteScalarAsync() as string;
+        await using var reader = await cmd.ExecuteReaderAsync();
+        if (!await reader.ReadAsync()) return (null, null);
+        return (reader.IsDBNull(0) ? null : reader.GetString(0), reader.IsDBNull(1) ? null : reader.GetDateTime(1));
     }
 
     /// <summary>
@@ -207,8 +212,8 @@ public class StaffDirectory
         var newId = Convert.ToUInt64(await max.ExecuteScalarAsync()) + 1;
 
         await using var cmd = new MySqlCommand(
-            "INSERT INTO Staff (ID, Name, Mail, Status, Role, PersonalCondition, WeeklyMax, MonthlyMax, WeekdayNg, Exclude, ExcludeReason, Password) " +
-            "VALUES (@id, @name, @mail, @status, @role, @condition, @weekly, @monthly, @weekdayNg, @exclude, @reason, @pw)", conn, tx);
+            "INSERT INTO Staff (ID, Name, Mail, Status, Role, PersonalCondition, WeeklyMax, MonthlyMax, WeekdayNg, WeekdayNgTime, Exclude, ExcludeReason, Password) " +
+            "VALUES (@id, @name, @mail, @status, @role, @condition, @weekly, @monthly, @weekdayNg, IF(@weekdayNg IS NULL, NULL, NOW()), @exclude, @reason, @pw)", conn, tx);
         cmd.Parameters.AddWithValue("@id", newId);
         cmd.Parameters.AddWithValue("@name", name);
         cmd.Parameters.AddWithValue("@mail", mail);
@@ -257,9 +262,10 @@ public class StaffDirectory
         exists.Parameters.AddWithValue("@id", id);
         if (Convert.ToInt64(await exists.ExecuteScalarAsync()) == 0) return false;
 
+        // WeekdayNgTime は曜日別の条件が変わったときだけ今の日時にする（SET は左から順に効くので、WeekdayNg より先に書いて変更前の値と比べる）
         await using var cmd = new MySqlCommand(
             "UPDATE Staff SET Name = @name, Mail = @mail, Status = @status, Role = @role, PersonalCondition = @condition, " +
-            "WeeklyMax = @weekly, MonthlyMax = @monthly, WeekdayNg = @weekdayNg, Exclude = @exclude, ExcludeReason = @reason " +
+            "WeeklyMax = @weekly, MonthlyMax = @monthly, WeekdayNgTime = IF(WeekdayNg <=> @weekdayNg, WeekdayNgTime, NOW()), WeekdayNg = @weekdayNg, Exclude = @exclude, ExcludeReason = @reason " +
             "WHERE ID = @id", conn);
         cmd.Parameters.AddWithValue("@name", name);
         cmd.Parameters.AddWithValue("@mail", mail);

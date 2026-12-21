@@ -641,7 +641,7 @@ button.admin-link {
   color: var(--deadline);
 }
 
-/* 「入れるシフト：□昼 □準夜 □夜」を枠なしの1行に */
+/* 「入れるシフト：□昼 □準夜 □深夜」を枠なしの1行に */
 .pattern {
   display: flex;
   align-items: center;
@@ -800,7 +800,19 @@ button.admin-link {
   background: var(--cal-btn);
   color: #ffffff;
   font-weight: 700;
+  white-space: nowrap;
   cursor: pointer;
+}
+
+/* 幅の狭い PC：「準夜」「深夜」が 1 行に収まるよう、文字と間隔を詰める */
+@media (min-width: 641px) and (max-width: 1280px) {
+  .shift-buttons {
+    gap: 0.2rem;
+  }
+
+  .shift-btn {
+    font-size: clamp(0.62rem, 1.15vw, 0.9rem);
+  }
 }
 
 .shift-btn:hover {
@@ -902,7 +914,7 @@ button.admin-link {
   table-layout: fixed;
 }
 
-/* 日付の列だけ幅を決め、残りを昼・準夜・夜で等分する（見出しの文字数で幅が変わらない） */
+/* 日付の列だけ幅を決め、残りを昼・準夜・深夜で等分する（見出しの文字数で幅が変わらない） */
 .confirm-page .confirm-table th:first-child {
   width: 11rem;
 }
@@ -1427,6 +1439,11 @@ button.admin-link {
   contain: inline-size;
 }
 
+/* 曜日別の条件は 1 つずつ改行して出す（staff-edit.js が改行で区切る） */
+#staff-dialog .staff-confirm-table td {
+  white-space: pre-line;
+}
+
 /* 項目名の列の width: 1% は、中身に合わせて幅を決めるこのモーダルでは表を必要以上に広げるので使わない */
 #staff-dialog .staff-confirm-table td:first-child {
   width: auto;
@@ -1462,6 +1479,21 @@ button.admin-link {
 /* 個人条件の下の「詳細設定」（右の列に置く）と、開いたときの回数の欄 */
 .detail-box {
   grid-column: 2;
+  /* 開いた中身の幅でモーダルを広げない */
+  contain: inline-size;
+}
+
+/* 編集・新規登録の入力欄：高さは staff-edit.js が「詳細設定を閉じたとき」の高さに決める。
+   詳細設定や免除理由を開いてもモーダルの大きさは変えず、はみ出す分はこの中でスクロールする
+   （余白と負の margin は、入力欄のフォーカスの枠が端で切れないようにするため） */
+#staff-dialog .staff-fields {
+  align-content: start;
+  box-sizing: border-box;
+  margin: -4px;
+  padding: 4px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
 }
 
 .staff-detail {
@@ -1510,6 +1542,11 @@ button.admin-link {
 
 .weekday-row .text-input {
   width: 6rem;
+}
+
+.weekday-row .weekday-remove {
+  margin-left: 0.5rem;
+  white-space: nowrap;
 }
 
 .weekday-row .check {
@@ -1660,6 +1697,11 @@ button.link-danger[hidden] {
 .btn.btn-brown:hover {
   background: var(--back-bg-hover);
   border-color: var(--back-edge);
+}
+
+/* 「CSVで出力」（赤）は、隣の「過去の記録を見る」と文字の太さをそろえる */
+.btn.csv-export {
+  font-weight: 700;
 }
 
 /* 「過去の記録を見る」のモーダル（年・期を選ぶだけなので幅を狭く） */
@@ -1902,7 +1944,7 @@ button.link-danger[hidden] {
     margin: 0 0 0.25rem;
   }
 
-  /* カレンダー：マスの余白を詰め、昼・準夜・夜のボタンを上下に並べて押しやすい大きさにする */
+  /* カレンダー：マスの余白を詰め、昼・準夜・深夜のボタンを上下に並べて押しやすい大きさにする */
   .calendar th {
     padding: 0.3rem 0;
     font-size: 0.85rem;
@@ -1936,6 +1978,20 @@ button.link-danger[hidden] {
 
   .staff-dialog {
     padding: 1.25rem 1rem;
+  }
+
+  /* 編集モーダルの入力欄：右の列を縮められるようにし、チェックは折り返す。詳細設定は左右いっぱいに使う */
+  .staff-fields {
+    grid-template-columns: max-content minmax(0, 1fr);
+  }
+
+  .staff-fields .status-checks {
+    flex-wrap: wrap;
+    gap: 0.4rem 1rem;
+  }
+
+  .detail-box {
+    grid-column: 1 / -1;
   }
 
   /* 編集モーダルの下のボタン：「このユーザーを削除」は 1 行使い、キャンセル・確認はその下に等分で並べる */

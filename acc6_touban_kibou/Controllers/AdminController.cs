@@ -153,18 +153,22 @@ public class AdminController : Controller
         // Pattern は、提出した人は提出された希望（ShiftRequest.Pattern）、まだの人は Staff の担当シフト（Status）。
         // Staff の担当シフトと提出された希望が違っても提出の方を出し、Staff は書き換えない。まだの人の Unavailable はパトロールの日だけを書き（なければ空欄）、SubmitTime 以降は空欄。
         // 配分対象外（Staff.Exclude = 1）の人は、提出していても CSV に出さない
+        // WeeklyMax・MonthlyMax は Staff の「週何回まで」「月何回まで」（配分ソフトで使う）。上限なしは空欄
         var excluded = staff.Where(s => s.Exclude).Select(s => s.Name).ToHashSet();
+        var limits = staff.GroupBy(s => s.Name).ToDictionary(g => g.Key, g => (Weekly: g.First().WeeklyMax?.ToString(), Monthly: g.First().MonthlyMax?.ToString()));
         var sb = new System.Text.StringBuilder();
-        sb.Append(Csv(new[] { "Period", "Name", "Mail", "Pattern", "Unavailable", "SubmitTime", "UpdateTime" })).Append("\r\n");
+        sb.Append(Csv(new[] { "Period", "Name", "Mail", "Pattern", "Unavailable", "SubmitTime", "UpdateTime", "WeeklyMax", "MonthlyMax" })).Append("\r\n");
         var period = ShiftRequestStore.PeriodCode(year.Value, no.Value);
         var rows = RequestRow.Build(requests, patrols, staff);
         foreach (var r in rows.Where(r => r.UpdateTime != null && !excluded.Contains(r.Name)))
         {
+            limits.TryGetValue(r.Name, out var limit);
             sb.Append(Csv(new[]
             {
                 period, r.Name, r.Mail, ShiftRequestStore.PatternCode(r.Shifts),
                 Days(r),
-                r.SubmitTime?.ToString("yyyy/MM/dd HH:mm"), r.UpdateTime?.ToString("yyyy/MM/dd HH:mm")
+                r.SubmitTime?.ToString("yyyy/MM/dd HH:mm"), r.UpdateTime?.ToString("yyyy/MM/dd HH:mm"),
+                limit.Weekly, limit.Monthly
             })).Append("\r\n");
         }
         var submitted = requests.Select(r => r.Name).ToHashSet();
@@ -173,7 +177,8 @@ public class AdminController : Controller
         {
             // Staff の Status「A, B, C」は、ShiftRequest.Pattern と同じ「A,B,C」の書き方にそろえる
             var pattern = ShiftCodes.Format(ShiftCodes.Parse(s.Status));
-            sb.Append(Csv(new[] { period, s.Name, s.Mail, pattern, patrolOnly.TryGetValue(s.Name, out var p) ? Days(p) : "", "", "" })).Append("\r\n");
+            sb.Append(Csv(new[] { period, s.Name, s.Mail, pattern, patrolOnly.TryGetValue(s.Name, out var p) ? Days(p) : "", "", "",
+                s.WeeklyMax?.ToString(), s.MonthlyMax?.ToString() })).Append("\r\n");
         }
 
         var bytes = new System.Text.UTF8Encoding(true).GetPreamble().Concat(System.Text.Encoding.UTF8.GetBytes(sb.ToString())).ToArray();
