@@ -1,0 +1,246 @@
+@using acc6_touban_kibou.Allocation
+@model AllocationViewModel
+@{
+    ViewData["Title"] = "配分結果";
+    ViewData["User"] = Model.User;
+    ViewData["LogoutController"] = "Admin";
+    var result = Model.Result;
+    // 日曜・祝日はピンク、土曜は水色（ほかの表と同じ）
+    string DayClass(AllocationDay d) =>
+        d.Date.DayOfWeek == DayOfWeek.Sunday || d.Holiday != null ? "sun"
+        : d.Date.DayOfWeek == DayOfWeek.Saturday ? "sat"
+        : "";
+    // 前回・前々回の結果 CSV を使ったときは「今回 (累計)」
+    string Count(int current, int past) => result!.HasHistory ? $"{current} ({current + past})" : current.ToString();
+    var suffix = result?.HasHistory == true ? " (累計)" : "";
+    var against = (Model.Check?.Staff ?? new()).Where(s => s.Duties.Any(d => d.AgainstCondition)).ToList();
+    // ミスマッチのある当番（シフト表のセルを赤くするのに使う）
+    var badDuties = (Model.Check?.Staff ?? new()).SelectMany(s => s.Duties).Where(d => d.Problems.Count > 0)
+        .GroupBy(d => (d.Date, d.Shift)).ToDictionary(g => g.Key, g => string.Join("、", g.SelectMany(d => d.Problems)));
+}
+
+<div class="page-title-row">
+    <h1>配分結果</h1>
+    <div class="title-actions">
+        @if (result != null && Model.CurrentSettings != null)
+        {
+            <button type="button" class="btn btn-danger allocate-open">再配分する</button>
+        }
+        <a class="btn btn-confirm btn-back btn-shift-request" asp-controller="Admin" asp-action="Index">管理者ページへ戻る</a>
+    </div>
+</div>
+
+@if (result == null)
+{
+    <div class="card">
+        <p>この期の配分結果はありません。管理者ページの「配分する」でシフト表を作ると、ここに表示されます。</p>
+    </div>
+}
+else
+{
+    <p class="period">
+        <span>対象期間 ： @PeriodText.FiscalLabel(result.Year, result.No) （@DateText.Format(result.Start) ～ @DateText.Format(result.End)）</span>
+    </p>
+    <div class="card allocation-info">
+        <p>配分した日時： <strong>@DateText.FormatDateTime(result.CreatedAt)</strong>　／　担当者： @(result.Staff.Count)人　／　最小割当間隔： @(result.GapDays)日</p>
+        @if (result.Warning != null)
+        {
+            <p class="allocation-warning">【注意】@result.Warning</p>
+        }
+        <ul class="muted">
+            @foreach (var note in result.Notes)
+            {
+                <li>@note</li>
+            }
+        </ul>
+    </div>
+
+    @* 照合の結論。問題があるときは、だれの何が合わないかをここに全部出す（一覧の表はページの下） *@
+    @if (Model.Check == null)
+    {
+        <div class="card check-summary is-ng">
+            <p><strong>希望との照合ができませんでした。</strong>@Model.CheckError</p>
+        </div>
+    }
+    else if (Model.Check.ProblemCount == 0)
+    {
+        <div class="card check-summary is-ok">
+            <p><strong>✓ 希望とのミスマッチはありません。</strong>今の提出状況と、NG日・入れるシフト・パトロールの日・割当間隔・回数の上限を照合しました。<a href="#check">照合の一覧を見る</a></p>
+        </div>
+    }
+    else
+    {
+        <div class="card check-summary is-ng">
+            <p><strong>希望とのミスマッチが @(Model.Check.ProblemCount)件あります。</strong>配分のあとに希望が変わったときは、配分し直してください。<a href="#check">照合の一覧を見る</a></p>
+            <ul>
+                @foreach (var slot in Model.Check.EmptySlots)
+                {
+                    <li>@slot</li>
+                }
+                @foreach (var s in Model.Check.Staff.Where(s => !s.IsOk))
+                {
+                    foreach (var d in s.Duties.Where(d => d.Problems.Count > 0))
+                    {
+                        <li><strong>@s.Name</strong>　@DateText.FormatMonthDay(d.Date) @AllocationChecker.ShiftName(d.Shift)： @string.Join("、", d.Problems)</li>
+                    }
+                    foreach (var p in s.Problems)
+                    {
+                        <li><strong>@s.Name</strong>　@p</li>
+                    }
+                }
+            </ul>
+        </div>
+    }
+
+    @* 本人は入れると提出したが、登録の条件（休日なし・曜日別の NG）では入れない日。ミスマッチではないので、参考として分けて出す *@
+    @if (against.Count > 0)
+    {
+        <div class="card check-summary is-note">
+            <p><strong>参考：</strong>本人の提出では入れる日ですが、データベース管理に登録された条件ではNGの日に配分されています。</p>
+            <ul>
+                @foreach (var s in against)
+                {
+                    <li><strong>@s.Name</strong>（@string.Join("・", s.Wish!.Condition!.Texts())）　@string.Join("、", s.Duties.Where(d => d.AgainstCondition).Select(d => $"{DateText.FormatMonthDay(d.Date)}{AllocationChecker.ShiftName(d.Shift)}"))</li>
+                }
+            </ul>
+        </div>
+    }
+
+    <div class="allocation-tables">
+        <section>
+            <div class="table-title-row">
+                <h2><partial name="_Icon" model="@("calendar")" />シフト表</h2>
+                <a class="btn btn-primary" asp-controller="Admin" asp-action="AllocationCsv" asp-route-year="@result.Year" asp-route-no="@result.No">CSVで保存</a>
+            </div>
+            <div class="table-scroll">
+                <table class="confirm-table allocation-table">
+                    <thead>
+                        <tr><th>日付</th><th>昼</th><th>準夜</th><th>深夜</th></tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var d in result.Days)
+                        {
+                            <tr class="@DayClass(d)">
+                                <td class="nowrap" title="@d.Holiday">@DateText.FormatMonthDay(d.Date)</td>
+                                @for (var i = 0; i < d.Staff.Length; i++)
+                                {
+                                    var bad = badDuties.GetValueOrDefault((d.Date, i));
+                                    <td class="nowrap @(bad != null ? "mismatch" : null)" title="@bad">@d.Staff[i]</td>
+                                }
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </section>
+        <section>
+            <div class="table-title-row">
+                <h2><partial name="_Icon" model="@("list")" />担当者ごとの回数</h2>
+                <span class="blocked-legend"><span class="blocked"></span>入れないシフト・休日</span>
+            </div>
+            <div class="table-scroll">
+                <table class="confirm-table allocation-table allocation-summary">
+                    <thead>
+                        <tr>
+                            <th>担当者</th><th>昼@(suffix)</th><th>準夜@(suffix)</th><th>深夜@(suffix)</th><th>合計@(suffix)</th><th>休日@(suffix)</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var s in result.Staff)
+                        {
+                            <tr>
+                                <td class="nowrap" title="入れるシフト：@(s.Shifts)@(s.Limit.Length > 0 ? $"／上限：{s.Limit}" : "")">@s.Name@(s.Assumed ? "＊" : "")</td>
+                                @for (var i = 0; i < s.Counts.Length; i++)
+                                {
+                                    <td class="num @(s.IsBlocked(i) ? "blocked" : null)" title="@(s.IsBlocked(i) ? "入れないシフト" : null)">@Count(s.Counts[i], s.PastCounts[i])</td>
+                                }
+                                <td class="num"><strong>@Count(s.Total, s.PastTotal)</strong></td>
+                                <td class="num @(s.HolidayBlocked ? "blocked" : null)" title="@(s.HolidayBlocked ? "休日は入れない" : null)">@Count(s.Holiday, s.PastHoliday)</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </section>
+    </div>
+
+    @* 1 人ずつの希望と配分を並べた一覧。ミスマッチのある人を上に出す *@
+    if (Model.Check != null)
+    {
+        <section id="check" class="allocation-check">
+            <div class="table-title-row">
+                <h2><partial name="_Icon" model="@("list")" />希望との照合</h2>
+            </div>
+            <p class="muted">今の提出状況と照合しています。未提出の人のNG日は、登録された「休日なし」と曜日別のNGです。NG日は対象期間の分だけで、記号は A＝昼、B＝準夜、C＝深夜（記号なしは終日）です。赤字の日付はパトロールシフトの日です。</p>
+            <div class="table-scroll">
+                <table class="confirm-table allocation-table check-table">
+                    <thead>
+                        <tr><th>判定</th><th>担当者</th><th>入れるシフト・条件</th><th>NG日</th><th>配分された日</th></tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var s in Model.Check.Staff.OrderBy(s => s.IsOk))
+                        {
+                            var ngDays = s.Wish?.Row.InRange(result.Start, result.End).DayTexts(d => $"{d.Month}/{d.Day}") ?? new();
+                            <tr class="@(s.IsOk ? null : "is-ng")">
+                                <td class="check-mark">@(s.IsOk ? "○" : "×")</td>
+                                <td class="nowrap">
+                                    @s.Name
+                                    @if (s.Wish != null && s.Wish.Row.UpdateTime == null)
+                                    {
+                                        <span class="muted">（未提出）</span>
+                                    }
+                                </td>
+                                <td class="nowrap">
+                                    @(s.Wish == null ? "－" : DateText.PatternText(s.Wish.Row.Shifts))
+                                    @foreach (var text in s.Wish?.Condition?.Texts() ?? new())
+                                    {
+                                        <br /><span class="muted">@text</span>
+                                    }
+                                    @if (s.Wish?.WeeklyMax != null)
+                                    {
+                                        <br /><span class="muted">週@(s.Wish.WeeklyMax)回まで</span>
+                                    }
+                                    @if (s.Wish?.MonthlyMax != null)
+                                    {
+                                        <br /><span class="muted">月@(s.Wish.MonthlyMax)回まで</span>
+                                    }
+                                    @if (s.Wish?.ShiftMax?.Text() is string shiftMax)
+                                    {
+                                        <br /><span class="muted">@shiftMax</span>
+                                    }
+                                </td>
+                                <td>
+                                    @(s.Wish == null ? "－" : ngDays.Count == 0 ? "なし" : "")
+                                    @for (var i = 0; i < ngDays.Count; i++)
+                                    {
+                                        <text><span class="@(ngDays[i].IsPatrol ? "patrol-ng" : null)">@ngDays[i].Text</span>@(i < ngDays.Count - 1 ? "," : "")<wbr /></text>
+                                    }
+                                </td>
+                                <td>
+                                    @foreach (var d in s.Duties)
+                                    {
+                                        <span class="duty @(d.Problems.Count > 0 ? "mismatch" : null)" title="@string.Join("、", d.Problems)">@(d.Date.Month)/@(d.Date.Day) @AllocationChecker.ShiftName(d.Shift)</span>
+                                    }
+                                    @foreach (var p in s.Problems)
+                                    {
+                                        <div class="field-error">@p</div>
+                                    }
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </section>
+    }
+}
+
+@* 最小割当間隔は、前に配分したときの日数を最初に入れておく *@
+@if (result != null && Model.CurrentSettings != null)
+{
+    <partial name="_AllocateDialog" model="@(new AllocateDialogModel(Model.CurrentSettings, true, result.GapDays))" />
+}
+
+@section Scripts {
+    <script src="~/js/allocation.js" asp-append-version="true"></script>
+}

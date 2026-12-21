@@ -361,3 +361,6 @@ MigrationBackup/
 
 # Fody - auto-generated XML schema
 FodyWeavers.xsd
+
+# 配分結果（氏名が入るので公開しない）
+**/App_Data/allocation/

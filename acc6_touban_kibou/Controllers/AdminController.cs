@@ -1,7 +1,9 @@
 using Microsoft.AspNetCore.Mvc;
 using MySqlConnector;
+using acc6_touban_kibou.Allocation;
 using acc6_touban_kibou.Models;
 using acc6_touban_kibou.Services;
+using StaffMember = acc6_touban_kibou.Services.StaffMember;
 
 namespace acc6_touban_kibou.Controllers;
 
@@ -11,14 +13,19 @@ public class AdminController : Controller
     private readonly ShiftRequestStore _requests;
     private readonly StaffDirectory _staff;
     private readonly PatrolShiftStore _patrol;
+    private readonly AllocationStore _allocations;
+    private readonly AllocationRunner _allocator;
     private readonly ILogger<AdminController> _logger;
 
-    public AdminController(AppStore store, ShiftRequestStore requests, StaffDirectory staff, PatrolShiftStore patrol, ILogger<AdminController> logger)
+    public AdminController(AppStore store, ShiftRequestStore requests, StaffDirectory staff, PatrolShiftStore patrol,
+        AllocationStore allocations, AllocationRunner allocator, ILogger<AdminController> logger)
     {
         _store = store;
         _requests = requests;
         _staff = staff;
         _patrol = patrol;
+        _allocations = allocations;
+        _allocator = allocator;
         _logger = logger;
     }
 
@@ -95,18 +102,20 @@ public class AdminController : Controller
             ViewYear = viewYear,
             ViewNo = viewNo,
             IsHistory = isHistory,
+            HasAllocation = viewYear is int ay && viewNo is int an && _allocations.Exists(ay, an),
             HistoryYearOptions = HistoryYearOptions(historyYears, viewYear)
         });
     }
 
     // その期の受付期間のパトロールシフト。今の期は保存されている設定の期間、過去の期は Announcements に残っている期間で探す
-    private async Task<List<PatrolShift>> GetPatrolsAsync(SiteSettings settings, int year, int no)
-    {
-        var range = settings.HasPeriod && settings.PeriodYear == year && settings.PeriodNo == no
+    private async Task<List<PatrolShift>> GetPatrolsAsync(SiteSettings settings, int year, int no) =>
+        await GetRangeAsync(settings, year, no) is var (start, end) ? await _patrol.GetRangeAsync(start, end) : new List<PatrolShift>();
+
+    // その期の受付期間（過去の期で、期間の記録がなければ null）
+    private async Task<(DateOnly Start, DateOnly End)?> GetRangeAsync(SiteSettings settings, int year, int no) =>
+        settings.HasPeriod && settings.PeriodYear == year && settings.PeriodNo == no
             ? (settings.PeriodStart!.Value, settings.PeriodEnd!.Value)
             : await _store.GetPeriodRangeAsync(year, no);
-        return range is var (start, end) ? await _patrol.GetRangeAsync(start, end) : new List<PatrolShift>();
-    }
 
     // 提出状況の CSV（管理者ページに表示している期の分だけ）。Excel で文字化けしないよう BOM 付き UTF-8 にする
     [HttpGet]
@@ -121,20 +130,32 @@ public class AdminController : Controller
             (year, no) = (settings.PeriodYear, settings.PeriodNo);
         }
 
-        List<SubmittedShiftRequest> requests;
-        List<StaffListItem> staff;
-        List<PatrolShift> patrols;
+        string csv;
         try
         {
-            requests = await _requests.GetByPeriodAsync(year!.Value, no!.Value);
-            staff = await _staff.GetMembersAsync();
-            patrols = await GetPatrolsAsync(settings, year.Value, no.Value);
+            csv = await BuildRequestCsvAsync(settings, year!.Value, no!.Value);
         }
         catch (MySqlException ex)
         {
             _logger.LogError(ex, "CSV 出力のため提出状況を運転当番 DB から読めませんでした（{ErrorCode}）", ex.ErrorCode);
             return StatusCode(StatusCodes.Status503ServiceUnavailable, "データベースに接続できないため、CSV を出力できません。");
         }
+        return File(BomUtf8(csv), "text/csv; charset=utf-8", ShiftRequestStore.CsvFileName(year.Value, no.Value));
+    }
+
+    private static byte[] BomUtf8(string text) =>
+        new System.Text.UTF8Encoding(true).GetPreamble().Concat(System.Text.Encoding.UTF8.GetBytes(text)).ToArray();
+
+    // その期の提出・職員・パトロールシフト（CSV と、配分結果の照合で使う）
+    private async Task<(List<SubmittedShiftRequest> Requests, List<StaffListItem> Staff, List<PatrolShift> Patrols)> LoadRequestDataAsync(
+        SiteSettings settings, int year, int no) =>
+        (await _requests.GetByPeriodAsync(year, no), await _staff.GetMembersAsync(), await GetPatrolsAsync(settings, year, no));
+
+    // 提出状況の CSV の中身。「CSVで出力」と「配分する」で同じものを使う（CSV を出力して配分アプリに読み込ませたときと、同じ条件で配分するため）
+    private async Task<string> BuildRequestCsvAsync(SiteSettings settings, int year, int no)
+    {
+        var (requests, staff, patrols) = await LoadRequestDataAsync(settings, year, no);
+        var range = await GetRangeAsync(settings, year, no);
 
         // 入れない日は画面と同じく 1 列にまとめる。シフトは DB と同じ記号で書く（例: 2026/11/1A,2026/11/2AC）。A・B・C すべてに入れない日は日付だけ（例: 2026/11/1）。
         // 入れるシフトに選んでいないシフトは見ない。パトロールの日も丸一日入れないので日付だけを加える
@@ -151,38 +172,137 @@ public class AdminController : Controller
         // （Mail は Staff テーブル、それ以外は ShiftRequest テーブルの列）。
         // 提出した人（新しい順）のあとに、Staff にいてこの期にまだ提出していない人を ID 順に並べる。
         // Pattern は、提出した人は提出された希望（ShiftRequest.Pattern）、まだの人は Staff の担当シフト（Status）。
-        // Staff の担当シフトと提出された希望が違っても提出の方を出し、Staff は書き換えない。まだの人の Unavailable はパトロールの日だけを書き（なければ空欄）、SubmitTime 以降は空欄。
+        // Staff の担当シフトと提出された希望が違っても提出の方を出し、Staff は書き換えない。
+        // Unavailable には、パトロールの日と、登録された「休日なし」・曜日別の NG の日も入れる（まだの人は両方、提出した人は提出より後に変わった曜日別の NG だけ）。
+        // まだの人は、入れない日がなければ空欄、SubmitTime 以降も空欄。
         // 配分対象外（Staff.Exclude = 1）の人は、提出していても CSV に出さない
-        // WeeklyMax・MonthlyMax は Staff の「週何回まで」「月何回まで」（配分ソフトで使う）。上限なしは空欄
-        var excluded = staff.Where(s => s.Exclude).Select(s => s.Name).ToHashSet();
-        var limits = staff.GroupBy(s => s.Name).ToDictionary(g => g.Key, g => (Weekly: g.First().WeeklyMax?.ToString(), Monthly: g.First().MonthlyMax?.ToString()));
+        // WeeklyMax・MonthlyMax は Staff の「週何回まで」「月何回まで」、ShiftPeriodMax はシフト別の期全体の上限（例 A1,C2）。どれも配分で使い、上限なしは空欄
+        var limits = staff.GroupBy(s => s.Name).ToDictionary(g => g.Key, g => (Weekly: g.First().WeeklyMax?.ToString(), Monthly: g.First().MonthlyMax?.ToString(), Shift: g.First().ShiftMax.Format()));
         var sb = new System.Text.StringBuilder();
-        sb.Append(Csv(new[] { "Period", "Name", "Mail", "Pattern", "Unavailable", "SubmitTime", "UpdateTime", "WeeklyMax", "MonthlyMax" })).Append("\r\n");
-        var period = ShiftRequestStore.PeriodCode(year.Value, no.Value);
-        var rows = RequestRow.Build(requests, patrols, staff);
-        foreach (var r in rows.Where(r => r.UpdateTime != null && !excluded.Contains(r.Name)))
+        sb.Append(Csv(new[] { "Period", "Name", "Mail", "Pattern", "Unavailable", "SubmitTime", "UpdateTime", "WeeklyMax", "MonthlyMax", "ShiftPeriodMax" })).Append("\r\n");
+        var period = ShiftRequestStore.PeriodCode(year, no);
+        foreach (var r in RequestRow.BuildForAllocation(requests, patrols, staff, range))
         {
+            var days = Days(r);
+            if (r.UpdateTime == null && days == "なし") days = "";
             limits.TryGetValue(r.Name, out var limit);
             sb.Append(Csv(new[]
             {
                 period, r.Name, r.Mail, ShiftRequestStore.PatternCode(r.Shifts),
-                Days(r),
+                days,
                 r.SubmitTime?.ToString("yyyy/MM/dd HH:mm"), r.UpdateTime?.ToString("yyyy/MM/dd HH:mm"),
-                limit.Weekly, limit.Monthly
+                limit.Weekly, limit.Monthly, limit.Shift
             })).Append("\r\n");
         }
-        var submitted = requests.Select(r => r.Name).ToHashSet();
-        var patrolOnly = rows.Where(r => r.UpdateTime == null).ToDictionary(r => r.Name);
-        foreach (var s in staff.Where(s => !s.Exclude && !submitted.Contains(s.Name)))
+
+        return sb.ToString();
+    }
+
+    // 前回・前々回の結果 CSV の大きさの上限（1 期分で数 KB なので十分に大きい）
+    private const long MaxResultCsvBytes = 1024 * 1024;
+
+    // 「配分する」：今の期の提出状況で配分を始める。計算は裏で動かし、allocation.js が AllocateStatus で終わりを確かめる
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> Allocate(int gapDays, IFormFile? prev, IFormFile? prev2)
+    {
+        var email = AdminEmail;
+        if (email == null) return LoginExpired();
+
+        var settings = _store.GetSettings();
+        if (!settings.HasPeriod)
+            return BadRequest(new { message = "運転期と受付期間を保存してから配分してください。" });
+        if (gapDays is not (>= 1 and <= 90))
+            return BadRequest(new { message = "最小割当間隔は 1～90 日で入力してください。" });
+        if (prev?.Length > MaxResultCsvBytes || prev2?.Length > MaxResultCsvBytes)
+            return BadRequest(new { message = "結果 CSV のファイルが大きすぎます。選んだファイルを確認してください。" });
+
+        var (year, no) = (settings.PeriodYear!.Value, settings.PeriodNo!.Value);
+        string csv;
+        try
         {
-            // Staff の Status「A, B, C」は、ShiftRequest.Pattern と同じ「A,B,C」の書き方にそろえる
-            var pattern = ShiftCodes.Format(ShiftCodes.Parse(s.Status));
-            sb.Append(Csv(new[] { period, s.Name, s.Mail, pattern, patrolOnly.TryGetValue(s.Name, out var p) ? Days(p) : "", "", "",
-                s.WeeklyMax?.ToString(), s.MonthlyMax?.ToString() })).Append("\r\n");
+            csv = await BuildRequestCsvAsync(settings, year, no);
+        }
+        catch (MySqlException ex)
+        {
+            _logger.LogError(ex, "配分のため提出状況を運転当番 DB から読めませんでした（{ErrorCode}）", ex.ErrorCode);
+            return StatusCode(StatusCodes.Status503ServiceUnavailable, new { message = UntenToubanDb.ErrorMessage(ex) });
         }
 
-        var bytes = new System.Text.UTF8Encoding(true).GetPreamble().Concat(System.Text.Encoding.UTF8.GetBytes(sb.ToString())).ToArray();
-        return File(bytes, "text/csv; charset=utf-8", ShiftRequestStore.CsvFileName(year.Value, no.Value));
+        var id = _allocator.TryStart(new AllocationInput(year, no, settings.PeriodStart!.Value, settings.PeriodEnd!.Value, gapDays, csv,
+            await ReadResultFileAsync(prev), await ReadResultFileAsync(prev2), email));
+        if (id == null) return Conflict(new { message = "ほかの配分が動いています。終わってからもう一度お試しください。" });
+        _logger.LogInformation("{Year}_{No} の配分を {Admin} が始めました", year, no, email);
+        return Json(new { id });
+    }
+
+    private static async Task<AllocationFile?> ReadResultFileAsync(IFormFile? file)
+    {
+        if (file == null || file.Length == 0) return null;
+        using var ms = new MemoryStream();
+        await file.CopyToAsync(ms);
+        return new AllocationFile(Path.GetFileName(file.FileName), ms.ToArray());
+    }
+
+    // 配分の進み具合。終わっていれば結果の画面の URL を返す
+    [HttpGet]
+    public IActionResult AllocateStatus(string? id)
+    {
+        if (AdminEmail == null) return LoginExpired();
+        var job = _allocator.Find(id);
+        if (job == null) return NotFound(new { message = "配分が途中で止まりました。もう一度「配分する」を押してください。" });
+        return job.State switch
+        {
+            AllocationState.Running => Json(new { state = "running" }),
+            AllocationState.Done => Json(new { state = "done", url = Url.Action(nameof(Allocation), new { year = job.Year, no = job.No }) }),
+            _ => Json(new { state = "failed", message = job.Error }),
+        };
+    }
+
+    // 配分結果を確認する画面。開くたびに、今の提出状況と照合する（配分のあとに再提出やパトロールの追加があっても気づけるように）
+    [HttpGet]
+    public async Task<IActionResult> Allocation(int year, int no)
+    {
+        var email = AdminEmail;
+        if (email == null) return RedirectToAction(nameof(Login));
+
+        var settings = _store.GetSettings();
+        var result = _allocations.Find(year, no);
+        AllocationCheck? check = null;
+        string? checkError = null;
+        if (result != null)
+        {
+            try
+            {
+                var (requests, staff, patrols) = await LoadRequestDataAsync(settings, year, no);
+                check = AllocationChecker.Check(result, StaffWish.Build(requests, patrols, staff, result.Start, result.End));
+            }
+            catch (MySqlException ex)
+            {
+                _logger.LogError(ex, "配分結果の照合のため提出状況を運転当番 DB から読めませんでした（{ErrorCode}）", ex.ErrorCode);
+                checkError = UntenToubanDb.ErrorMessage(ex);
+            }
+        }
+        return View(new AllocationViewModel
+        {
+            User = new UserInfo(email, HttpContext.Session.GetString(SessionKeys.AdminName)),
+            Year = year,
+            No = no,
+            CurrentSettings = settings.HasPeriod && settings.PeriodYear == year && settings.PeriodNo == no ? settings : null,
+            Result = result,
+            Check = check,
+            CheckError = checkError
+        });
+    }
+
+    // 配分結果の CSV。形式とファイル名（例 touban2026-3.csv）は配分アプリの「CSVで保存」と同じで、次の期の「前回の結果 CSV」に使える
+    [HttpGet]
+    public IActionResult AllocationCsv(int year, int no)
+    {
+        if (AdminEmail == null) return RedirectToAction(nameof(Login));
+        var result = _allocations.Find(year, no);
+        if (result == null) return RedirectToAction(nameof(Allocation), new { year, no });
+        return File(BomUtf8(result.ToCsv()), "text/csv; charset=utf-8", $"touban{year}-{no}.csv");
     }
 
     // 過去の記録の年の選択肢：提出のある年と、今年までの 5 年分（表示中の年も含める）。新しい年が上
@@ -384,7 +504,7 @@ public class AdminController : Controller
     public async Task<IActionResult> AddPatrol(string? date, string? name)
     {
         var email = AdminEmail;
-        if (email == null) return PatrolLoginExpired();
+        if (email == null) return LoginExpired();
 
         if (DateText.ParseIso(date) is not DateOnly day || !_store.GetSettings().IsInPeriod(day))
             return BadRequest(new { message = "受付期間が変わっています。ページを再読み込みしてください。" });
@@ -407,7 +527,7 @@ public class AdminController : Controller
     [ValidateAntiForgeryToken]
     public async Task<IActionResult> DeletePatrol(uint id)
     {
-        if (AdminEmail == null) return PatrolLoginExpired();
+        if (AdminEmail == null) return LoginExpired();
         try
         {
             await _patrol.DeleteAsync(id);
@@ -420,7 +540,7 @@ public class AdminController : Controller
         }
     }
 
-    private IActionResult PatrolLoginExpired() =>
+    private IActionResult LoginExpired() =>
         Unauthorized(new { message = "ログインの有効期限が切れました。ログインし直してください。" });
 
     private static string PatrolErrorMessage(MySqlException ex) => ex.ErrorCode == MySqlErrorCode.NoSuchTable
@@ -458,13 +578,13 @@ public class AdminController : Controller
     [ValidateAntiForgeryToken]
     // パスワードはここでは変えない（本人がログイン画面の「パスワード変更」で変える）
     public async Task<IActionResult> UpdateStaff(uint id, string? name, string? mail, bool statusA, bool statusB, bool statusC, string? role,
-        bool conditionSenior, bool conditionNoHoliday, string? weeklyMax, string? monthlyMax, string? weekdayNg, bool exclude, string? excludeReason)
+        bool conditionSenior, bool conditionNoHoliday, string? weeklyMax, string? monthlyMax, string? shiftMaxA, string? shiftMaxB, string? shiftMaxC, string? weekdayNg, bool exclude, string? excludeReason)
     {
         var adminEmail = AdminEmail;
         if (adminEmail == null) return RedirectToAction(nameof(Login));
 
         var (newName, newMail, newStatus, newRole, error) = ReadStaffInput(name, mail, statusA, statusB, statusC, role);
-        var (weekly, monthly, weekday, reason, detailError) = ReadStaffDetail(weeklyMax, monthlyMax, weekdayNg, exclude, excludeReason);
+        var (weekly, monthly, shiftMax, weekday, reason, detailError) = ReadStaffDetail(weeklyMax, monthlyMax, shiftMaxA, shiftMaxB, shiftMaxC, weekdayNg, exclude, excludeReason);
         error ??= detailError;
         if (error != null)
         {
@@ -489,7 +609,7 @@ public class AdminController : Controller
             }
 
             if (!await _staff.UpdateAsync(id, newName, newMail, newStatus, newRole, ConditionValue(conditionSenior, conditionNoHoliday),
-                weekly, monthly, weekday, exclude, reason))
+                weekly, monthly, shiftMax, weekday, exclude, reason))
             {
                 TempData.SetToast($"ID {id} の職員が見つかりませんでした。", isError: true);
                 return RedirectToAction(nameof(Staff));
@@ -518,14 +638,14 @@ public class AdminController : Controller
     [HttpPost]
     [ValidateAntiForgeryToken]
     public async Task<IActionResult> CreateStaff(string? name, string? mail, bool statusA, bool statusB, bool statusC, string? role,
-        bool conditionSenior, bool conditionNoHoliday, string? weeklyMax, string? monthlyMax, string? weekdayNg, bool exclude, string? excludeReason,
+        bool conditionSenior, bool conditionNoHoliday, string? weeklyMax, string? monthlyMax, string? shiftMaxA, string? shiftMaxB, string? shiftMaxC, string? weekdayNg, bool exclude, string? excludeReason,
         string? initialPassword, string? initialPasswordConfirm)
     {
         var adminEmail = AdminEmail;
         if (adminEmail == null) return RedirectToAction(nameof(Login));
 
         var (newName, newMail, newStatus, newRole, error) = ReadStaffInput(name, mail, statusA, statusB, statusC, role);
-        var (weekly, monthly, weekday, reason, detailError) = ReadStaffDetail(weeklyMax, monthlyMax, weekdayNg, exclude, excludeReason);
+        var (weekly, monthly, shiftMax, weekday, reason, detailError) = ReadStaffDetail(weeklyMax, monthlyMax, shiftMaxA, shiftMaxB, shiftMaxC, weekdayNg, exclude, excludeReason);
         error ??= detailError;
         // 管理者・一般を問わず全員パスワードでログインするので、新規登録では必ず初期パスワードを決める
         error ??= InitialPasswordError(initialPassword, initialPasswordConfirm);
@@ -544,7 +664,7 @@ public class AdminController : Controller
                 return RedirectToAction(nameof(Staff));
             }
             newId = await _staff.InsertAsync(newName, newMail, newStatus, newRole, ConditionValue(conditionSenior, conditionNoHoliday),
-                weekly, monthly, weekday, exclude, reason, PasswordHashing.Hash(initialPassword!));
+                weekly, monthly, shiftMax, weekday, exclude, reason, PasswordHashing.Hash(initialPassword!));
         }
         catch (MySqlException ex)
         {
@@ -651,26 +771,14 @@ public class AdminController : Controller
         return (newName, newMail, newStatus, newRole, error);
     }
 
-    // 詳細設定の回数の上限（任意。空欄は上限なし = NULL）・曜日別の入れないシフト（staff-edit.js が「土C,日ABC」の形で送る）と、配分対象外の免除理由（任意。対象外でなければ捨てる）
-    private static (int? Weekly, int? Monthly, string? Weekday, string? Reason, string? Error) ReadStaffDetail(
-        string? weeklyMax, string? monthlyMax, string? weekdayNg, bool exclude, string? excludeReason)
+    // 詳細設定の回数の上限（任意。空欄は上限なし = NULL。シフト別は「A1,C2」の形にする）・曜日別の入れないシフト（staff-edit.js が「土C,日ABC」の形で送る）と、配分対象外の免除理由（任意。対象外でなければ捨てる）
+    private static (int? Weekly, int? Monthly, string? ShiftMax, string? Weekday, string? Reason, string? Error) ReadStaffDetail(
+        string? weeklyMax, string? monthlyMax, string? shiftMaxA, string? shiftMaxB, string? shiftMaxC, string? weekdayNg, bool exclude, string? excludeReason)
     {
-        static bool TryLimit(string? text, int max, out int? value)
-        {
-            value = null;
-            if (string.IsNullOrWhiteSpace(text)) return true;
-            if (!int.TryParse(text, out var n) || n < 1 || n > max) return false;
-            value = n;
-            return true;
-        }
-
-        string? error = null;
-        if (!TryLimit(weeklyMax, 7, out var weekly)) error = "週の回数は 1～7 で入力してください。";
-        if (!TryLimit(monthlyMax, 31, out var monthly)) error ??= "月の回数は 1～31 で入力してください。";
-        if (!WeekdayNg.TryParse(weekdayNg, out var weekday)) error ??= "曜日別の登録を読み取れませんでした。もう一度入力してください。";
+        var (detail, error) = StaffDetail.Read(weeklyMax, monthlyMax, shiftMaxA, shiftMaxB, shiftMaxC, weekdayNg);
         var reason = exclude ? excludeReason?.Trim() : null;
         if (reason?.Length > 255) error ??= "免除理由は 255 文字までにしてください。";
-        return (weekly, monthly, weekday.Format(), string.IsNullOrEmpty(reason) ? null : reason, error);
+        return (detail.WeeklyMax, detail.MonthlyMax, detail.ShiftPeriodMax, detail.WeekdayNg, string.IsNullOrEmpty(reason) ? null : reason, error);
     }
 
     // 個人条件（任意）：チェックしたものを「, 」区切りにする（例「シニア」「シニア, 休日なし」）。どちらもなしなら NULL

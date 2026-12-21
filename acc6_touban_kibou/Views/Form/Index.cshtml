@@ -72,6 +72,33 @@ else
         <p class="field-error">@Model.PreviousError</p>
     }
 
+    @* 提出したあとに管理者が担当シフトを変えたとき：カレンダーには反映してあるので、確認して再提出してもらう *@
+    @if (Model.AddedShifts.Count > 0 || Model.RemovedShifts.Count > 0)
+    {
+        <p class="status-changed">
+            <strong>提出後に、管理者があなたの担当シフトを変更しました（@string.Join("、", new[]
+            {
+                Model.AddedShifts.Count > 0 ? $"{ShiftCodes.Text(Model.AddedShifts)}を追加" : null,
+                Model.RemovedShifts.Count > 0 ? $"{ShiftCodes.Text(Model.RemovedShifts)}を除外" : null
+            }.Where(t => t != null))）。</strong>
+            下のカレンダーに反映してあります。入れない日を確認して、もう一度提出してください。
+        </p>
+    }
+
+    @* 本人の詳細設定（回数の上限と、毎週決まって入れない曜日）。管理者がデータベース管理で登録するものと同じで、締切までは本人も変えられる *@
+    @if (Model.Detail is StaffDetail detail)
+    {
+        var detailTexts = detail.Texts();
+        <div class="my-detail">
+            <span class="my-detail-title">詳細設定：</span>
+            <span>@(detailTexts.Count == 0 ? "なし" : string.Join("、", detailTexts))</span>
+            @if (!closed)
+            {
+                <button type="button" id="my-detail-open" class="btn btn-small btn-primary">編集</button>
+            }
+        </div>
+    }
+
     @if (Model.Months.Count > 0)
     {
     @* 締切後は表示だけ：id を変えて shift-form.js を付けず、ボタンとラジオは押せなくし、確認ボタンも出さない *@
@@ -196,8 +223,31 @@ else
         }
     </form>
     }
+
+    @if (!closed && Model.Detail is StaffDetail current)
+    {
+        @* 詳細設定の編集。カレンダーに入力中の内容は、my-detail.js が一緒に送る *@
+        <dialog id="my-detail-dialog" class="staff-dialog my-detail-dialog" aria-labelledby="my-detail-title">
+            <form id="my-detail-form" asp-controller="Form" asp-action="SaveDetail" method="post" novalidate
+                  data-weekly="@current.WeeklyMax" data-monthly="@current.MonthlyMax" data-shift-max="@current.ShiftPeriodMax" data-weekday-ng="@current.WeekdayNg">
+                <h2 id="my-detail-title">詳細設定</h2>
+                <p class="muted">あなたのシフトの回数の上限と、毎週決まって入れない曜日を登録できます。管理者にも同じ内容が表示され、次の期にも引き継がれます。</p>
+                <div class="staff-detail">
+                    <partial name="_StaffDetailFields" model="@(new StaffDetailFieldsModel(Model.CanSaveShiftMax, IsAdmin: false))" />
+                </div>
+                <div id="my-detail-calendar"></div>
+                <p id="my-detail-error" class="field-error" role="alert" hidden></p>
+                <div class="actions actions-end">
+                    <button type="button" class="btn btn-fixed" data-action="cancel">キャンセル</button>
+                    <button type="submit" class="btn btn-primary btn-fixed">保存</button>
+                </div>
+            </form>
+        </dialog>
+    }
 }
 
 @section Scripts {
     <script src="~/js/shift-form.js" asp-append-version="true"></script>
+    <script src="~/js/staff-detail.js" asp-append-version="true"></script>
+    <script src="~/js/my-detail.js" asp-append-version="true"></script>
 }

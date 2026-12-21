@@ -20,6 +20,12 @@ public class ShiftFormViewModel
     public WeekdayNg WeekdayNg { get; init; } = new();
     // 提出したあとに条件が変わったので、提出した内容に条件の日のグレーを足して開いているか
     public bool WeekdayNgAdded { get; init; }
+    // 提出したあとに管理者が加えた・外した担当シフト（記号）。提出した内容に反映して開いている
+    public List<string> AddedShifts { get; init; } = new();
+    public List<string> RemovedShifts { get; init; } = new();
+    // 本人の詳細設定（回数の上限と曜日別の NG）。DB から読めなかったときは null。CanSaveShiftMax は、シフト別の上限を保存する列が DB にあるか
+    public StaffDetail? Detail { get; init; }
+    public bool CanSaveShiftMax { get; init; }
     public required List<CalendarMonth> Months { get; init; }
     // 管理者ページの「シフト希望を提出」から開いたとき true（管理者ページへ戻るリンクを出す）
     public bool FromAdmin { get; init; }
@@ -62,6 +68,25 @@ public class AdminViewModel
     public bool IsHistory { get; init; }
     // 「過去の記録を見る」の年の選択肢（提出のある年と、ここ数年）
     public required List<int> HistoryYearOptions { get; init; }
+    // 表示している期の配分結果が保存されているとき true（「配分結果を確認」を押せるようにする）
+    public bool HasAllocation { get; init; }
+}
+
+// 配分の設定のモーダル（_AllocateDialog）。GapDays は最小割当間隔の初期値
+public record AllocateDialogModel(SiteSettings Settings, bool HasAllocation, int GapDays = 5);
+
+public class AllocationViewModel
+{
+    // 今の期の結果を見ているとき、再配分に使う設定（過去の期は配分し直せないので null）
+    public SiteSettings? CurrentSettings { get; init; }
+    public required UserInfo User { get; init; }
+    public required int Year { get; init; }
+    public required int No { get; init; }
+    // 保存されている配分結果（まだ配分していなければ null）
+    public acc6_touban_kibou.Allocation.AllocationResult? Result { get; init; }
+    // 配分結果と、今の提出状況との照合（結果がないとき・DB から読めなかったときは null）
+    public acc6_touban_kibou.Allocation.AllocationCheck? Check { get; init; }
+    public string? CheckError { get; init; }
 }
 
 public class PatrolViewModel

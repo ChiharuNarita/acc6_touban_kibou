@@ -677,6 +677,33 @@ button.admin-link {
   color: var(--muted);
 }
 
+/* 提出後に担当シフトが変わったことの知らせ */
+.status-changed {
+  margin: 0 0 1rem;
+  padding: 0.6rem 0.9rem;
+  border: 1px solid #c98a1b;
+  border-left-width: 4px;
+  border-radius: 6px;
+  background: #fff7e3;
+}
+
+/* 職員の画面の詳細設定：今の登録と「編集」 */
+.my-detail {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem 0.8rem;
+  margin: 0 0 1rem;
+}
+
+.my-detail-title {
+  font-weight: 700;
+}
+
+.my-detail-dialog .staff-detail {
+  margin-top: 1rem;
+}
+
 /* 「入れるシフト」と、その右の「休日なし」 */
 .pattern-row {
   display: flex;
@@ -952,13 +979,20 @@ button.admin-link {
   font-size: 1.15rem;
 }
 
-.confirm-table tr.sun td:first-child {
+/* 日付の表の土日祝：地の色は行全体（氏名などのセルまで）に付け、文字の色を変えるのは日付だけにする */
+.confirm-table tr.sun td {
   background: var(--sun-bg);
+}
+
+.confirm-table tr.sat td {
+  background: var(--sat-bg);
+}
+
+.confirm-table tr.sun td:first-child {
   color: var(--sun);
 }
 
 .confirm-table tr.sat td:first-child {
-  background: var(--sat-bg);
   color: var(--sat);
 }
 
@@ -1399,6 +1433,13 @@ button.admin-link {
   text-align: center;
 }
 
+/* 本人が詳細設定を変えたことの知らせ */
+.staff-table .user-changed {
+  color: #a85f00;
+  font-size: 0.85rem;
+  font-weight: 700;
+}
+
 /* 個人条件の欄は、免除理由が長いときに折り返す */
 .staff-table .condition-col {
   min-width: 12rem;
@@ -1516,6 +1557,19 @@ button.admin-link {
 .staff-detail .field-note {
   flex-basis: 100%;
   margin: 0;
+}
+
+/* シフト別の期全体の上限：見出しと 3 つの欄を 1 行に並べる（狭ければ折り返す） */
+.shift-max {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem 0.6rem;
+  flex-basis: 100%;
+}
+
+.staff-detail .shift-max .text-input {
+  width: 3.4rem;
 }
 
 .weekday-box {
@@ -1721,6 +1775,195 @@ button.link-danger[hidden] {
 
 .status-box > p {
   margin: 0;
+}
+
+/* 提出状況の見出しの右のボタン。数が多いので、狭いときは折り返す */
+.request-actions {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.request-actions .btn {
+  font-weight: 700;
+}
+
+.request-actions .btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+/* 「配分する」のモーダル */
+.allocate-dialog .allocate-period {
+  padding-top: 0.45rem;
+}
+
+.allocate-dialog .allocate-gap {
+  width: 5rem;
+}
+
+.allocate-dialog input[type="file"] {
+  max-width: 100%;
+  padding-top: 0.3rem;
+}
+
+.allocate-dialog .btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+/* 読み込みの誤りは 1 件ずつ改行して出す */
+.allocate-error {
+  white-space: pre-line;
+}
+
+.allocate-progress {
+  font-weight: 700;
+  color: var(--primary);
+}
+
+/* 配分結果：左にシフト表、右に担当者ごとの回数。狭い画面では上下に並べる */
+.allocation-tables {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 2rem;
+}
+
+.allocation-tables > section {
+  flex: 1 1 24rem;
+  min-width: 0;
+}
+
+.allocation-tables > section:last-child {
+  flex-grow: 1.25;
+}
+
+/* 「CSVで保存」のある左と、表の上端をそろえる */
+.allocation-tables .table-title-row {
+  min-height: 2.9rem;
+}
+
+.allocation-table {
+  width: 100%;
+}
+
+.allocation-table th,
+.allocation-table td {
+  padding: 0.35rem 0.7rem;
+}
+
+.allocation-table th {
+  text-align: center;
+  word-break: keep-all;
+}
+
+.allocation-summary th,
+.allocation-summary td {
+  padding: 0.35rem 0.5rem;
+}
+
+.allocation-table .num {
+  text-align: right;
+  white-space: nowrap;
+}
+
+/* 担当者ごとの回数で、その人が期間中に 1 日も入れないシフト・休日のセル */
+.allocation-summary td.blocked,
+.blocked-legend .blocked {
+  background: #e2e0dd;
+  color: #9a948e;
+}
+
+.blocked-legend {
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.blocked-legend .blocked {
+  display: inline-block;
+  width: 1.1rem;
+  height: 0.9rem;
+  margin-right: 0.35rem;
+  border: 1px solid var(--border);
+  vertical-align: -0.1rem;
+}
+
+.allocation-info p {
+  margin: 0 0 0.5rem;
+}
+
+.allocation-info ul {
+  margin: 0;
+  padding-left: 1.2rem;
+}
+
+.allocation-warning {
+  color: #a85f00;
+  font-weight: 700;
+}
+
+/* 配分結果と希望の照合：結論の枠と、ミスマッチのある当番の印 */
+.check-summary {
+  border-left-width: 5px;
+}
+
+.check-summary p,
+.check-summary ul {
+  margin: 0;
+}
+
+.check-summary ul {
+  margin-top: 0.5rem;
+  padding-left: 1.2rem;
+}
+
+.check-summary.is-ok {
+  border-color: var(--primary);
+  background: var(--success-bg);
+}
+
+.check-summary.is-ng {
+  border-color: var(--error-text);
+  background: var(--error-bg);
+}
+
+.check-summary.is-note {
+  border-color: #c98a1b;
+  background: #fff7e3;
+}
+
+.confirm-table tr td.mismatch,
+.duty.mismatch {
+  background: var(--error-text);
+  color: #fff;
+  font-weight: 700;
+}
+
+.allocation-check {
+  margin-top: 2rem;
+}
+
+/* 5 回前後の当番が 2 行ほどに収まる幅 */
+.check-table td:last-child {
+  min-width: 21rem;
+}
+
+.check-table .check-mark {
+  text-align: center;
+  color: var(--primary);
+  font-weight: 700;
+}
+
+.check-table tr.is-ng .check-mark {
+  color: var(--error-text);
+}
+
+.duty {
+  display: inline-block;
+  margin-right: 0.35rem;
+  padding: 0 0.3rem;
+  border-radius: 4px;
+  white-space: nowrap;
 }
 
 .requests-table {

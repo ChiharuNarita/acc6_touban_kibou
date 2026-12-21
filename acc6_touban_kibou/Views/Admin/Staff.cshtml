@@ -13,14 +13,15 @@
     List<string> ConditionItems(string?[] row)
     {
         var items = (Cell(row, "PersonalCondition") ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList();
-        if (Cell(row, "WeeklyMax") is { Length: > 0 } weekly) items.Add($"週{weekly}まで");
-        if (Cell(row, "MonthlyMax") is { Length: > 0 } monthly) items.Add($"月{monthly}まで");
-        items.AddRange(WeekdayNg.Parse(Cell(row, "WeekdayNg")).Texts());
+        items.AddRange(new StaffDetail(int.TryParse(Cell(row, "WeeklyMax"), out var weekly) ? weekly : null,
+            int.TryParse(Cell(row, "MonthlyMax"), out var monthly) ? monthly : null, Cell(row, "ShiftPeriodMax"), Cell(row, "WeekdayNg")).Texts());
         if (Cell(row, "ExcludeReason") is { Length: > 0 } reason) items.Add($"免除理由：{reason}");
         return items;
     }
     // 1 列としては出さない列（「個人条件」の欄にまとめて出す）
-    var hiddenColumns = new[] { "WeeklyMax", "MonthlyMax", "WeekdayNg", "WeekdayNgTime", "ExcludeReason" };
+    var hiddenColumns = new[] { "StatusTimes", "WeeklyMax", "MonthlyMax", "ShiftPeriodMax", "WeekdayNg", "WeekdayNgTime", "DetailUserTime", "ExcludeReason" };
+    // シフト別の期全体の上限の列があるか（SQL を実行するまでは入力できない）
+    var hasShiftMax = Model.Table?.Columns.Contains("ShiftPeriodMax") == true;
     // 表の見出し（DB の列名 → 日本語。ここにない列は DB の列名のまま出す）
     string Header(string column) => column switch
     {
@@ -88,6 +89,11 @@
                                     {
                                         <div>@item</div>
                                     }
+                                    @* 本人がシフト希望の画面で詳細設定を変えたとき（そのあと管理者が詳細設定を変えると消える） *@
+                                    @if (DateTime.TryParse(Cell(row, "DetailUserTime"), out var userTime))
+                                    {
+                                        <div class="user-changed" title="@userTime.ToString("yyyy/MM/dd HH:mm")">ユーザーによって変更されました　@userTime.ToString("yyyy/MM/dd")</div>
+                                    }
                                 </td>
                                 continue;
                             }
@@ -102,7 +108,7 @@
                             <button type="button" class="btn btn-primary btn-small staff-edit"
                                     data-id="@Cell(row, "ID")" data-name="@Cell(row, "Name")" data-mail="@Cell(row, "Mail")"
                                     data-status="@Cell(row, "Status")" data-role="@Cell(row, "Role")" data-condition="@Cell(row, "PersonalCondition")"
-                                    data-weekly="@Cell(row, "WeeklyMax")" data-monthly="@Cell(row, "MonthlyMax")" data-weekday-ng="@Cell(row, "WeekdayNg")" data-reason="@Cell(row, "ExcludeReason")"
+                                    data-weekly="@Cell(row, "WeeklyMax")" data-monthly="@Cell(row, "MonthlyMax")" data-shift-max="@Cell(row, "ShiftPeriodMax")" data-weekday-ng="@Cell(row, "WeekdayNg")" data-reason="@Cell(row, "ExcludeReason")"
                                     data-exclude="@(excluded ? "true" : "false")">編集</button>
                         </td>
                         @* 一番右：パスワードを管理者が決めた初期パスワードに戻す（staff-pw-reset.js がモーダルを開く） *@
@@ -171,33 +177,7 @@
                 <div class="detail-box">
                     <button type="button" class="btn btn-small" id="staff-detail-toggle" aria-expanded="false" aria-controls="staff-detail">詳細設定</button>
                     <div id="staff-detail" class="staff-detail" hidden>
-                        <label>週 <input id="staff-weekly" name="weeklyMax" type="number" class="text-input" min="1" max="7" step="1" inputmode="numeric" autocomplete="off" /> 回まで</label>
-                        <label>月 <input id="staff-monthly" name="monthlyMax" type="number" class="text-input" min="1" max="31" step="1" inputmode="numeric" autocomplete="off" /> 回まで</label>
-                        <p class="field-note">空欄なら上限なしです。</p>
-                        @* 曜日別：毎週決まって入れないシフト。✓ が入れるシフトで、✓ のないシフトを NG として「平C,土ABC」の形で送る。平日＝土日祝以外（DB の WeekdayNg） *@
-                        <div class="weekday-box">
-                            <p class="weekday-title">曜日別<span class="field-note">入れるシフトだけに ✓ を付けてください（✓ のないシフトは毎週 NG）。</span></p>
-                            <input type="hidden" id="staff-weekday-ng" name="weekdayNg" />
-                            <div id="weekday-rows"></div>
-                            <button type="button" class="btn btn-small" id="weekday-add" aria-label="曜日を追加">＋</button>
-                            <template id="weekday-row">
-                                <div class="weekday-row">
-                                    <select class="text-input" aria-label="曜日">
-                                        <option value="">曜日</option>
-                                        @foreach (var d in WeekdayNg.Days)
-                                        {
-                                            <option value="@d.Key">@d.Label</option>
-                                        }
-                                    </select>
-                                    @foreach (var code in ShiftCodes.All)
-                                    {
-                                        <label class="check"><input type="checkbox" value="@code" checked />@ShiftCodes.Name(code)</label>
-                                    }
-                                    @* × は「入れない」の印と紛らわしいので、文字で「削除」と出す *@
-                                    <button type="button" class="link-danger weekday-remove" aria-label="この曜日の条件を削除">削除</button>
-                                </div>
-                            </template>
-                        </div>
+                        <partial name="_StaffDetailFields" model="@(new StaffDetailFieldsModel(hasShiftMax, IsAdmin: true))" />
                     </div>
                 </div>
 
@@ -306,5 +286,6 @@
 </dialog>
 
 @section Scripts {
+    <script src="~/js/staff-detail.js" asp-append-version="true"></script>
     <script src="~/js/staff-edit.js" asp-append-version="true"></script>
     <script src="~/js/staff-pw-reset.js" asp-append-version="true"></script>}

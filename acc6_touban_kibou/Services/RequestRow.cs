@@ -43,6 +43,45 @@ public record RequestRow(
     }
 
     /// <summary>
+    /// 配分と「CSVで出力」の対象になる人（配分対象外を除く）の行。提出した人（受け取った順）のあとに、まだ提出していない人を全員 Staff の ID 順に並べる。
+    /// 提出状況の表（Build）と違い、データベース管理で登録した「休日なし」と曜日別の NG も入れない日に足す（足す決まりは StaffCondition.AddTo）。
+    /// 提出より後に管理者が変えた担当シフトも反映する（StatusChanges.ApplyTo）。
+    /// 期間が分からなければ（受付期間の記録がない過去の期）、条件は足さない。
+    /// </summary>
+    public static List<RequestRow> BuildForAllocation(
+        IReadOnlyList<SubmittedShiftRequest> requests, IReadOnlyList<PatrolShift> patrols, IReadOnlyList<StaffListItem> staff,
+        (DateOnly Start, DateOnly End)? period)
+    {
+        var members = staff.GroupBy(s => s.Name).ToDictionary(g => g.Key, g => g.First());
+        var submitted = requests.Select(r => r.Name).ToHashSet();
+        var patrolDays = patrols.ToLookup(p => p.Name, p => p.Date);
+
+        var rows = Build(requests, patrols, staff)
+            .Where(r => r.UpdateTime != null && !(members.TryGetValue(r.Name, out var m) && m.Exclude))
+            .Concat(staff.Where(s => !s.Exclude && !submitted.Contains(s.Name)).Select(s => new RequestRow(
+                s.Name, s.Mail, ShiftCodes.Parse(s.Status), new Dictionary<string, List<DateOnly>>(), patrolDays[s.Name].ToHashSet(), null, null)));
+
+        return rows.Select(r =>
+        {
+            if (period is not var (start, end) || !members.TryGetValue(r.Name, out var member)) return r;
+            var unavailable = r.Unavailable.ToDictionary(kv => kv.Key, kv => kv.Value.ToList());
+            // 提出より後に管理者が加えた・外した担当シフトを反映してから、条件の日を足す
+            var shifts = r.Shifts.ToList();
+            if (r.UpdateTime is DateTime submittedAt)
+                member.StatusChanges.ApplyTo(shifts, unavailable, submittedAt, member.Condition, start, end);
+            member.Condition.AddTo(unavailable, shifts, r.UpdateTime, start, end);
+            return r with { Shifts = shifts, Unavailable = unavailable };
+        }).ToList();
+    }
+
+    /// <summary>入れない日とパトロールの日を、その期間の分だけにしたもの（配分結果の照合の一覧で使う）。</summary>
+    public RequestRow InRange(DateOnly start, DateOnly end) => this with
+    {
+        Unavailable = Unavailable.ToDictionary(kv => kv.Key, kv => kv.Value.Where(d => d >= start && d <= end).ToList()),
+        PatrolDays = PatrolDays.Where(d => d >= start && d <= end).ToHashSet()
+    };
+
+    /// <summary>
     /// 入れない日を、画面と CSV で共通の書き方にする（日付の書き方だけ dateText で変える）。日付順で、同じ日の記号は A → B → C の順に 1 つにまとめる。
     /// A・B・C すべてに入れない日と、パトロールの日（丸一日入れない）は、記号を付けず日付だけにする。
     /// 例: 12/15A, 12/16AC, 12/17

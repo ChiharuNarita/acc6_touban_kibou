@@ -1,0 +1,31 @@
+@model AllocateDialogModel
+@* 「配分する」「再配分する」のモーダル（管理者ページと配分結果のページで共通）。class="allocate-open" のボタンで開く。
+   配分アプリの画面にあった設定（最小割当間隔・前回と前々回の結果 CSV）を入れて配分する。送信と進み具合の表示は allocation.js *@
+<dialog id="allocate-dialog" class="staff-dialog allocate-dialog" aria-labelledby="allocate-dialog-title">
+    <form id="allocate-form" asp-controller="Admin" asp-action="Allocate" method="post" enctype="multipart/form-data"
+          data-status-url="@Url.Action("AllocateStatus", "Admin")">
+        <h2 id="allocate-dialog-title">@(Model.HasAllocation ? "シフトを再配分する" : "シフトを配分する")</h2>
+        <p>今の提出状況（「CSVで出力」と同じ内容）で、シフト表を作ります。まだ提出していない人は、全日程OKとして配分します。ただし、データベース管理に「休日なし」や曜日別のNGが登録されていれば、その日だけ外します。</p>
+        <div class="staff-fields">
+            <span class="field-label">対象期間</span>
+            <span class="allocate-period">@Model.Settings.PeriodLabel（@DateText.FormatMonthDay(Model.Settings.PeriodStart!.Value) ～ @DateText.FormatMonthDay(Model.Settings.PeriodEnd!.Value)）</span>
+            <label class="field-label" for="allocate-gap">最小割当間隔</label>
+            <span><input id="allocate-gap" name="gapDays" type="number" class="text-input allocate-gap" min="1" max="90" step="1" value="@Model.GapDays" required /> 日</span>
+            <label class="field-label" for="allocate-prev">前回の結果CSV（任意）</label>
+            <input id="allocate-prev" name="prev" type="file" accept=".csv,.txt" />
+            <label class="field-label" for="allocate-prev2">前々回の結果CSV（任意）</label>
+            <input id="allocate-prev2" name="prev2" type="file" accept=".csv,.txt" />
+        </div>
+        <p class="muted">結果CSVは選ばなくても配分できます。選ぶと、1年分の合計回数もそろえて配分します。</p>
+        @if (Model.HasAllocation)
+        {
+            <p class="field-error">今の配分結果は新しい結果に置き換わり、元に戻せません。残しておくときは、先に配分結果のページの「CSVで保存」で保存してください。</p>
+        }
+        <p class="field-error allocate-error" role="alert" hidden></p>
+        <p class="allocate-progress" role="status" hidden>配分しています。数秒～数分かかります…</p>
+        <div class="actions actions-end">
+            <button type="button" class="btn btn-fixed" data-action="cancel">キャンセル</button>
+            <button type="submit" class="btn btn-danger btn-fixed">配分する</button>
+        </div>
+    </form>
+</dialog>

@@ -30,6 +30,8 @@ builder.Services.AddSingleton<UntenToubanDb>();
 builder.Services.AddSingleton<StaffDirectory>();
 builder.Services.AddSingleton<ShiftRequestStore>();
 builder.Services.AddSingleton<PatrolShiftStore>();
+builder.Services.AddSingleton<acc6_touban_kibou.Allocation.AllocationStore>();
+builder.Services.AddSingleton<acc6_touban_kibou.Allocation.AllocationRunner>();
 builder.Services.AddSession(options =>
 {
     options.IdleTimeout = TimeSpan.FromHours(2);

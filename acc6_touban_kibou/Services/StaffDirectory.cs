@@ -5,8 +5,10 @@ namespace acc6_touban_kibou.Services;
 public record StaffMember(string Name, string Mail);
 
 // 職員の一覧（Status は担当シフト「A」または「A, B」、Exclude は配分対象外 = シフト配分に含めない、
-// WeeklyMax・MonthlyMax は週・月の回数の上限で、上限なしは null）
-public record StaffListItem(string Name, string Mail, string? Status, bool Exclude, int? WeeklyMax, int? MonthlyMax);
+// WeeklyMax・MonthlyMax は週・月の回数の上限で、上限なしは null。Condition は「休日なし」と曜日別の NG、
+// ShiftMax はシフト別の期全体の上限、StatusChanges は担当シフトを変えた日時）
+public record StaffListItem(string Name, string Mail, string? Status, bool Exclude, int? WeeklyMax, int? MonthlyMax, Models.StaffCondition Condition, Models.ShiftLimits ShiftMax,
+    Models.StatusChanges StatusChanges);
 
 // ログインの照合に使う：Role（管理者は "Admin"）と、ハッシュ化したパスワード
 public record StaffAccount(string Name, string Mail, string? Role, string? PasswordHash);
@@ -97,23 +99,52 @@ public class StaffDirectory
     }
 
     /// <summary>
-    /// Staff の全員の氏名・メールアドレス・担当シフト（Status）・配分対象外（Exclude）・回数の上限（WeeklyMax / MonthlyMax）を ID 順に返す
-    /// （提出状況の CSV で、まだ提出していない人を担当シフト付きで並べ、配分対象外の人を除き、回数の上限を書くのに使う）。
+    /// Staff の全員の氏名・メールアドレス・担当シフト（Status）・配分対象外（Exclude）・回数の上限（WeeklyMax / MonthlyMax / ShiftPeriodMax）・
+    /// 入れない日の条件（PersonalCondition の「休日なし」と WeekdayNg）を ID 順に返す
+    /// （提出状況の CSV と配分で、まだ提出していない人を担当シフト付きで並べ、配分対象外の人を除き、上限と条件を反映するのに使う）。
     /// </summary>
     public async Task<List<StaffListItem>> GetMembersAsync()
     {
         await using var conn = await _db.OpenAsync();
 
-        await using var cmd = new MySqlCommand("SELECT Name, Mail, Status, Exclude, WeeklyMax, MonthlyMax FROM Staff ORDER BY ID", conn);
+        var shiftMax = await HasShiftPeriodMaxAsync(conn) ? "ShiftPeriodMax" : "NULL";
+        var statusTimes = await HasColumnAsync("StatusTimes", conn) ? "StatusTimes" : "NULL";
+        await using var cmd = new MySqlCommand($"SELECT Name, Mail, Status, Exclude, WeeklyMax, MonthlyMax, PersonalCondition, WeekdayNg, WeekdayNgTime, {shiftMax}, {statusTimes} FROM Staff ORDER BY ID", conn);
         var list = new List<StaffListItem>();
         await using var reader = await cmd.ExecuteReaderAsync();
         while (await reader.ReadAsync())
             list.Add(new StaffListItem(reader.GetString(0), reader.GetString(1).Trim(),
                 reader.IsDBNull(2) ? null : reader.GetString(2), Convert.ToInt32(reader.GetValue(3)) != 0,
                 reader.IsDBNull(4) ? null : Convert.ToInt32(reader.GetValue(4)),
-                reader.IsDBNull(5) ? null : Convert.ToInt32(reader.GetValue(5))));
+                reader.IsDBNull(5) ? null : Convert.ToInt32(reader.GetValue(5)),
+                new Models.StaffCondition(reader.IsDBNull(6) ? null : reader.GetString(6), reader.IsDBNull(7) ? null : reader.GetString(7),
+                    reader.IsDBNull(8) ? null : reader.GetDateTime(8)),
+                Models.ShiftLimits.Parse(reader.IsDBNull(9) ? null : reader.GetString(9)),
+                new Models.StatusChanges(reader.IsDBNull(2) ? null : reader.GetString(2), reader.IsDBNull(10) ? null : reader.GetString(10))));
         return list;
     }
+
+    // あとから追加した列（ShiftPeriodMax・DetailUserTime・StatusTimes）があるか。Database の SQL を実行するまではない。あると分かったら、あとは調べない。
+    // ない間は、値なしとして読み、書き込みではその列に触れない
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, bool> _knownColumns = new();
+    private async Task<bool> HasColumnAsync(string column, MySqlConnection conn, MySqlTransaction? tx = null)
+    {
+        if (_knownColumns.ContainsKey(column)) return true;
+        await using var cmd = new MySqlCommand(
+            "SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'Staff' AND COLUMN_NAME = @column", conn, tx);
+        cmd.Parameters.AddWithValue("@column", column);
+        if (Convert.ToInt64(await cmd.ExecuteScalarAsync()) == 0) return false;
+        _knownColumns[column] = true;
+        return true;
+    }
+    private Task<bool> HasShiftPeriodMaxAsync(MySqlConnection conn, MySqlTransaction? tx = null) => HasColumnAsync("ShiftPeriodMax", conn, tx);
+
+    // 詳細設定の書き込みで、DetailUserTime（本人が変えた日時）をどうするか。詳細設定のどれかが変わるときだけ changed の値にし、変わらなければそのまま。
+    // SET は左から順に効くので、変更前の値と比べられるよう、必ず SET の最初に置く
+    private async Task<string> DetailUserTimeSetAsync(MySqlConnection conn, bool hasShiftMax, string changed) =>
+        !await HasColumnAsync("DetailUserTime", conn) ? "" :
+            "DetailUserTime = IF(WeeklyMax <=> @weekly AND MonthlyMax <=> @monthly AND WeekdayNg <=> @weekdayNg" +
+            (hasShiftMax ? " AND ShiftPeriodMax <=> @shiftMax" : "") + $", DetailUserTime, {changed}), ";
 
     /// <summary>
     /// Mail が一致する職員の担当シフト（Status。「A」または「A, B」。いない・未設定なら null）。
@@ -126,6 +157,22 @@ public class StaffDirectory
         await using var cmd = new MySqlCommand("SELECT Status FROM Staff WHERE Mail = @mail LIMIT 1", conn);
         cmd.Parameters.AddWithValue("@mail", email.Trim());
         return await cmd.ExecuteScalarAsync() as string;
+    }
+
+    /// <summary>
+    /// Mail が一致する職員の、担当シフトを変えた日時と、入れない日の条件（いなければ null）。提出済みの人の画面に、提出より後の担当シフトの変更を反映するのに使う。
+    /// </summary>
+    public async Task<(Models.StatusChanges Changes, Models.StaffCondition Condition)?> GetStatusChangesByEmailAsync(string email)
+    {
+        await using var conn = await _db.OpenAsync();
+
+        if (!await HasColumnAsync("StatusTimes", conn)) return null;
+        await using var cmd = new MySqlCommand("SELECT Status, StatusTimes, PersonalCondition, WeekdayNg, WeekdayNgTime FROM Staff WHERE Mail = @mail LIMIT 1", conn);
+        cmd.Parameters.AddWithValue("@mail", email.Trim());
+        await using var reader = await cmd.ExecuteReaderAsync();
+        if (!await reader.ReadAsync()) return null;
+        string? Text(int i) => reader.IsDBNull(i) ? null : reader.GetString(i);
+        return (new Models.StatusChanges(Text(0), Text(1)), new Models.StaffCondition(Text(2), Text(3), reader.IsDBNull(4) ? null : reader.GetDateTime(4)));
     }
 
     /// <summary>
@@ -154,6 +201,51 @@ public class StaffDirectory
         await using var reader = await cmd.ExecuteReaderAsync();
         if (!await reader.ReadAsync()) return (null, null);
         return (reader.IsDBNull(0) ? null : reader.GetString(0), reader.IsDBNull(1) ? null : reader.GetDateTime(1));
+    }
+
+    /// <summary>
+    /// Mail が一致する職員の詳細設定（いなければ null）と、シフト別の上限の列が DB にあるか。職員が自分のシフト希望の画面で見て編集するのに使う。
+    /// </summary>
+    public async Task<(Models.StaffDetail? Detail, bool HasShiftMax)> GetDetailByEmailAsync(string email)
+    {
+        await using var conn = await _db.OpenAsync();
+
+        var hasShiftMax = await HasShiftPeriodMaxAsync(conn);
+        await using var cmd = new MySqlCommand(
+            $"SELECT WeeklyMax, MonthlyMax, {(hasShiftMax ? "ShiftPeriodMax" : "NULL")}, WeekdayNg FROM Staff WHERE Mail = @mail LIMIT 1", conn);
+        cmd.Parameters.AddWithValue("@mail", email.Trim());
+        await using var reader = await cmd.ExecuteReaderAsync();
+        if (!await reader.ReadAsync()) return (null, hasShiftMax);
+        return (new Models.StaffDetail(
+            reader.IsDBNull(0) ? null : Convert.ToInt32(reader.GetValue(0)), reader.IsDBNull(1) ? null : Convert.ToInt32(reader.GetValue(1)),
+            reader.IsDBNull(2) ? null : reader.GetString(2), reader.IsDBNull(3) ? null : reader.GetString(3)), hasShiftMax);
+    }
+
+    /// <summary>
+    /// 職員が自分で保存した詳細設定を、Mail が一致する行に書く（ほかの列には触れない）。該当する行がなければ false。
+    /// WeekdayNgTime は、データベース管理の編集（UpdateAsync）と同じく、曜日別の条件が変わったときだけ今の日時にする。
+    /// 詳細設定のどれかが変わったら、DetailUserTime（本人が変えた日時）を今の日時にする。
+    /// </summary>
+    public async Task<bool> UpdateDetailByEmailAsync(string email, Models.StaffDetail detail)
+    {
+        await using var conn = await _db.OpenAsync();
+
+        await using var exists = new MySqlCommand("SELECT COUNT(*) FROM Staff WHERE Mail = @mail", conn);
+        exists.Parameters.AddWithValue("@mail", email.Trim());
+        if (Convert.ToInt64(await exists.ExecuteScalarAsync()) == 0) return false;
+
+        var shiftSet = await HasShiftPeriodMaxAsync(conn) ? "ShiftPeriodMax = @shiftMax, " : "";
+        var userTimeSet = await DetailUserTimeSetAsync(conn, shiftSet.Length > 0, "NOW()");
+        await using var cmd = new MySqlCommand(
+            "UPDATE Staff SET " + userTimeSet + shiftSet + "WeeklyMax = @weekly, MonthlyMax = @monthly, " +
+            "WeekdayNgTime = IF(WeekdayNg <=> @weekdayNg, WeekdayNgTime, NOW()), WeekdayNg = @weekdayNg WHERE Mail = @mail LIMIT 1", conn);
+        if (shiftSet.Length > 0) cmd.Parameters.AddWithValue("@shiftMax", (object?)detail.ShiftPeriodMax ?? DBNull.Value);
+        cmd.Parameters.AddWithValue("@weekly", (object?)detail.WeeklyMax ?? DBNull.Value);
+        cmd.Parameters.AddWithValue("@monthly", (object?)detail.MonthlyMax ?? DBNull.Value);
+        cmd.Parameters.AddWithValue("@weekdayNg", (object?)detail.WeekdayNg ?? DBNull.Value);
+        cmd.Parameters.AddWithValue("@mail", email.Trim());
+        await cmd.ExecuteNonQueryAsync();
+        return true;
     }
 
     /// <summary>
@@ -202,7 +294,7 @@ public class StaffDirectory
     /// exclude が true なら配分対象外（Exclude = 1）で登録する。
     /// </summary>
     public async Task<ulong> InsertAsync(string name, string mail, string? status, string? role, string? condition,
-        int? weeklyMax, int? monthlyMax, string? weekdayNg, bool exclude, string? excludeReason, string passwordHash)
+        int? weeklyMax, int? monthlyMax, string? shiftPeriodMax, string? weekdayNg, bool exclude, string? excludeReason, string passwordHash)
     {
         await using var conn = await _db.OpenAsync();
         // 同時に登録されても同じ ID にならないよう、最大 ID の読み出しから追加までを 1 つのトランザクションにする
@@ -211,9 +303,11 @@ public class StaffDirectory
         await using var max = new MySqlCommand("SELECT COALESCE(MAX(ID), 0) FROM Staff FOR UPDATE", conn, tx);
         var newId = Convert.ToUInt64(await max.ExecuteScalarAsync()) + 1;
 
+        var (shiftColumn, shiftValue) = await HasShiftPeriodMaxAsync(conn, tx) ? (", ShiftPeriodMax", ", @shiftMax") : ("", "");
         await using var cmd = new MySqlCommand(
-            "INSERT INTO Staff (ID, Name, Mail, Status, Role, PersonalCondition, WeeklyMax, MonthlyMax, WeekdayNg, WeekdayNgTime, Exclude, ExcludeReason, Password) " +
-            "VALUES (@id, @name, @mail, @status, @role, @condition, @weekly, @monthly, @weekdayNg, IF(@weekdayNg IS NULL, NULL, NOW()), @exclude, @reason, @pw)", conn, tx);
+            $"INSERT INTO Staff (ID, Name, Mail, Status, Role, PersonalCondition, WeeklyMax, MonthlyMax{shiftColumn}, WeekdayNg, WeekdayNgTime, Exclude, ExcludeReason, Password) " +
+            $"VALUES (@id, @name, @mail, @status, @role, @condition, @weekly, @monthly{shiftValue}, @weekdayNg, IF(@weekdayNg IS NULL, NULL, NOW()), @exclude, @reason, @pw)", conn, tx);
+        if (shiftColumn.Length > 0) cmd.Parameters.AddWithValue("@shiftMax", (object?)shiftPeriodMax ?? DBNull.Value);
         cmd.Parameters.AddWithValue("@id", newId);
         cmd.Parameters.AddWithValue("@name", name);
         cmd.Parameters.AddWithValue("@mail", mail);
@@ -250,11 +344,11 @@ public class StaffDirectory
     }
 
     /// <summary>
-    /// データベース管理の編集：ID の行の Name・Mail・Status・Role・PersonalCondition（個人条件）・WeeklyMax / MonthlyMax（回数の上限）・WeekdayNg（曜日別）・Exclude（配分対象外）・ExcludeReason（免除理由）を書き換える
+    /// データベース管理の編集：ID の行の Name・Mail・Status・Role・PersonalCondition（個人条件）・WeeklyMax / MonthlyMax / ShiftPeriodMax（回数の上限）・WeekdayNg（曜日別）・Exclude（配分対象外）・ExcludeReason（免除理由）を書き換える
     /// （ID と Password は変えない）。該当する行がなければ false。
     /// </summary>
     public async Task<bool> UpdateAsync(uint id, string name, string mail, string? status, string? role, string? condition,
-        int? weeklyMax, int? monthlyMax, string? weekdayNg, bool exclude, string? excludeReason)
+        int? weeklyMax, int? monthlyMax, string? shiftPeriodMax, string? weekdayNg, bool exclude, string? excludeReason)
     {
         await using var conn = await _db.OpenAsync();
 
@@ -262,11 +356,29 @@ public class StaffDirectory
         exists.Parameters.AddWithValue("@id", id);
         if (Convert.ToInt64(await exists.ExecuteScalarAsync()) == 0) return false;
 
+        // 担当シフトが変わったら、変わったシフトの日時を記録する（提出の日時と比べるので、日時は DB の時計で決める）
+        var hasStatusTimes = await HasColumnAsync("StatusTimes", conn);
+        string? statusTimes = null;
+        if (hasStatusTimes)
+        {
+            await using var old = new MySqlCommand("SELECT Status, StatusTimes, NOW() FROM Staff WHERE ID = @id", conn);
+            old.Parameters.AddWithValue("@id", id);
+            await using var reader = await old.ExecuteReaderAsync();
+            if (!await reader.ReadAsync()) return false;
+            statusTimes = new Models.StatusChanges(reader.IsDBNull(0) ? null : reader.GetString(0), reader.IsDBNull(1) ? null : reader.GetString(1))
+                .After(status, reader.GetDateTime(2));
+        }
+
         // WeekdayNgTime は曜日別の条件が変わったときだけ今の日時にする（SET は左から順に効くので、WeekdayNg より先に書いて変更前の値と比べる）
+        // 管理者が詳細設定を変えたら、本人が変えた日時は消す（詳細設定以外の編集では残す）
+        var shiftSet = await HasShiftPeriodMaxAsync(conn) ? "ShiftPeriodMax = @shiftMax, " : "";
+        var userTimeSet = await DetailUserTimeSetAsync(conn, shiftSet.Length > 0, "NULL");
         await using var cmd = new MySqlCommand(
-            "UPDATE Staff SET Name = @name, Mail = @mail, Status = @status, Role = @role, PersonalCondition = @condition, " +
+            "UPDATE Staff SET " + userTimeSet + "Name = @name, Mail = @mail, Status = @status, Role = @role, PersonalCondition = @condition, " + shiftSet + (hasStatusTimes ? "StatusTimes = @statusTimes, " : "") +
             "WeeklyMax = @weekly, MonthlyMax = @monthly, WeekdayNgTime = IF(WeekdayNg <=> @weekdayNg, WeekdayNgTime, NOW()), WeekdayNg = @weekdayNg, Exclude = @exclude, ExcludeReason = @reason " +
             "WHERE ID = @id", conn);
+        if (shiftSet.Length > 0) cmd.Parameters.AddWithValue("@shiftMax", (object?)shiftPeriodMax ?? DBNull.Value);
+        if (hasStatusTimes) cmd.Parameters.AddWithValue("@statusTimes", (object?)statusTimes ?? DBNull.Value);
         cmd.Parameters.AddWithValue("@name", name);
         cmd.Parameters.AddWithValue("@mail", mail);
         cmd.Parameters.AddWithValue("@status", (object?)status ?? DBNull.Value);

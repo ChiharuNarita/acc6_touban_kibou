@@ -1,0 +1,42 @@
+@model StaffDetailFieldsModel
+@* 詳細設定の入力欄（回数の上限と曜日別）。データベース管理の編集モーダルと、職員の画面の詳細設定で共通。動きは staff-detail.js *@
+<label>週 <input id="staff-weekly" name="weeklyMax" type="number" class="text-input" min="1" max="7" step="1" inputmode="numeric" autocomplete="off" /> 回まで</label>
+<label>月 <input id="staff-monthly" name="monthlyMax" type="number" class="text-input" min="1" max="31" step="1" inputmode="numeric" autocomplete="off" /> 回まで</label>
+@* シフト別の期全体の上限（DB の ShiftPeriodMax。例 "A1,C2"）。「深夜は 2 回、昼は 1 回まで」のような希望に使う *@
+<div class="shift-max">
+    <span>シフト別：期に</span>
+    @foreach (var code in ShiftCodes.All)
+    {
+        <label>@ShiftCodes.Name(code) <input id="staff-shift-max-@code.ToLower()" name="shiftMax@(code)" type="number" class="text-input" min="1" max="31" step="1" inputmode="numeric" autocomplete="off" disabled="@(!Model.HasShiftMax)" /></label>
+    }
+    <span>回まで</span>
+</div>
+<p class="field-note">空欄なら上限なしです。シフト別は、期全体を通した回数です。入らないシフトは、「@(Model.IsAdmin ? "担当シフト" : "入れるシフト")」の ✓ を外してください。</p>
+@if (!Model.HasShiftMax && Model.IsAdmin)
+{
+    <p class="field-error">シフト別の上限は、データベースに保存する列がないため、まだ使えません（Database/alter_Staff_ShiftPeriodMax.sql を実行してください）。</p>
+}
+@* 曜日別：毎週決まって入れないシフト。✓ が入れるシフトで、✓ のないシフトを NG として「平C,土ABC」の形で送る。平日＝土日祝以外（DB の WeekdayNg） *@
+<div class="weekday-box">
+    <p class="weekday-title">曜日別<span class="field-note">入れるシフトだけに ✓ を付けてください（✓ のないシフトは毎週 NG）。</span></p>
+    <input type="hidden" id="staff-weekday-ng" name="weekdayNg" />
+    <div id="weekday-rows"></div>
+    <button type="button" class="btn btn-small" id="weekday-add" aria-label="曜日を追加">＋</button>
+    <template id="weekday-row">
+        <div class="weekday-row">
+            <select class="text-input" aria-label="曜日">
+                <option value="">曜日</option>
+                @foreach (var d in WeekdayNg.Days)
+                {
+                    <option value="@d.Key">@d.Label</option>
+                }
+            </select>
+            @foreach (var code in ShiftCodes.All)
+            {
+                <label class="check"><input type="checkbox" value="@code" checked />@ShiftCodes.Name(code)</label>
+            }
+            @* × は「入れない」の印と紛らわしいので、文字で「削除」と出す *@
+            <button type="button" class="link-danger weekday-remove" aria-label="この曜日の条件を削除">削除</button>
+        </div>
+    </template>
+</div>

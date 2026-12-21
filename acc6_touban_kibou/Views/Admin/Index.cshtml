@@ -134,7 +134,7 @@
        CSV は今表示している期の分だけを出力する *@
     <div class="section-title-row">
         <h2><partial name="_Icon" model="@("list")" />@(Model.IsHistory ? "過去の記録" : "提出状況")@(Model.ViewYear is int vy && Model.ViewNo is int vn ? $" （{PeriodText.FiscalLabel(vy, vn)} ・ {Model.Requests.Count}件）" : "")</h2>
-        <div class="title-actions title-row-end">
+        <div class="title-actions title-row-end request-actions">
             @if (Model.IsHistory)
             {
                 <a class="btn btn-fixed" asp-controller="Admin" asp-action="Index">現在の期に戻る</a>
@@ -145,6 +145,19 @@
                 <button type="button" class="btn btn-danger csv-export"
                         data-url="@Url.Action("ExportCsv", "Admin", new { year = cy, no = cn })"
                         data-filename-base="@ShiftRequestStore.CsvFileBase(cy, cn)">CSVで出力</button>
+                @* 配分は今の期だけ。結果の確認は、過去の期でも保存されていれば出す *@
+                if (!Model.IsHistory)
+                {
+                    <button type="button" class="btn btn-danger allocate-open">配分する</button>
+                }
+                if (Model.HasAllocation)
+                {
+                    <a class="btn btn-primary" asp-controller="Admin" asp-action="Allocation" asp-route-year="@cy" asp-route-no="@cn">配分結果を確認</a>
+                }
+                else if (!Model.IsHistory)
+                {
+                    <button type="button" class="btn btn-primary" disabled title="まだ配分していません">配分結果を確認</button>
+                }
             }
         </div>
     </div>
@@ -282,6 +295,11 @@
     </form>
 </dialog>
 
+@if (!Model.IsHistory && Model.Settings.HasPeriod)
+{
+    <partial name="_AllocateDialog" model="@(new AllocateDialogModel(Model.Settings, Model.HasAllocation))" />
+}
+
 @* 期間を保存しないまま「募集を開始」を押したときの確認：入力中の期間を見せ、保存してから募集を始める（period-form を open=true で送る） *@
 <dialog id="open-dialog" class="staff-dialog" aria-labelledby="open-dialog-title">
     <h2 id="open-dialog-title">期間が保存されていません</h2>
@@ -304,4 +322,5 @@
     <script src="~/js/notice-editor.js" asp-append-version="true"></script>
     <script src="~/js/history-dialog.js" asp-append-version="true"></script>
     <script src="~/js/csv-export.js" asp-append-version="true"></script>
+    <script src="~/js/allocation.js" asp-append-version="true"></script>
 }
