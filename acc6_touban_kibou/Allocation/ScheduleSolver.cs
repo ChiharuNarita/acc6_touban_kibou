@@ -16,7 +16,7 @@ namespace acc6_touban_kibou.Allocation
         /// <summary>割り当て不可日や回数の上限のため最低回数に届かず、今回の差1以下の対象から外した人と、その人の回数。</summary>
         public List<(string Name, int Count)> Exempt { get; init; } = new();
 
-        /// <summary>期間中に昼シフトに入れる日が1日もないため、「昼シフト最低1回」の対象から外した人（画面に注意を出す）。</summary>
+        /// <summary>昼シフトに入れる日があるのに、今回の昼シフトが0回の人（画面に注意を出す）。昼が担当外・全部の日がNGの人は含まない。</summary>
         public List<string> NoDayShift { get; init; } = new();
     }
 
@@ -31,7 +31,7 @@ namespace acc6_touban_kibou.Allocation
     }
 
     /// <summary>
-    /// 昼・準夜・夜の3シフトへの担当者割り当てを求める。
+    /// 昼・準夜・夜の3シフトへの担当者割り当てを求める。運転期間は初日の昼から最終日の深夜（深夜はその日の朝の勤務）までなので、初日の深夜と最終日の昼・準夜は配分しない。
     /// 1. バックトラッキング法（制約充足探索）で全条件を満たす解を1つ見つける。
     ///    各ステップで候補数が最も少ないスロットから割り当て（MRVヒューリスティック）、
     ///    候補の並び順は「今回の回数が少ない担当者」「（休日スロットでは）休日割当回数が少ない担当者」
@@ -39,7 +39,7 @@ namespace acc6_touban_kibou.Allocation
     /// 2. 見つかった解を焼きなまし法（担当者の付け替え・入れ替え）で改善し、
     ///    総割当回数・休日（土日祝）割当回数・昼／準夜／夜それぞれの回数ができるだけ均等になるようにする。
     /// 必ず守る条件は、全日に昼・準夜・夜 各1人、Pattern、不可日、同じ日に2つ以上のシフトは不可、割り当て間隔、
-    /// 週・月の回数の上限、シフト別の期全体の上限、今回昼シフト最低1回（期間中に昼に入れる日が無い人は除く）の8つで、
+    /// 週・月の回数の上限、シフト別の月あたりの上限、今回昼シフト最低1回（期間中に昼に入れる日が無い人は除く）の8つで、
     /// 守れない場合だけ失敗を返す。合計シフト回数（昼・準夜・夜とも1回と数える）は、なるべく次を満たすよう段階的に解く。
     /// 今回の差1以下を最優先にし、その範囲で1年分（前回・前々回＋今回）の合計をそろえる。
     ///   1回目: 今回の差1以下（各人 floor 回か floor+1 回）＋ floor+1 回の人は前回・前々回の合計が少ない人から（1年分の差が最小）
@@ -69,6 +69,7 @@ namespace acc6_touban_kibou.Allocation
         private int _atMaxGroup;
         private int _floor;
         private int _periodDays;
+        private DateOnly _start, _end;
         private readonly Dictionary<StaffMember, int> _capacity = new();
         private readonly HashSet<StaffMember> _exempt = new();
 
@@ -127,8 +128,13 @@ namespace acc6_touban_kibou.Allocation
             if (_staff.Count == 0)
                 return Fail("担当者が登録されていません。");
 
-            int totalSlots = Shifts.Count * (end.DayNumber - start.DayNumber + 1);
+            _start = start;
+            _end = end;
             _periodDays = end.DayNumber - start.DayNumber + 1;
+            // 初日の深夜と、最終日の昼・準夜は配分しない（Shifts.IsServed）
+            int totalSlots = 0;
+            for (var d = start; d <= end; d = d.AddDays(1))
+                totalSlots += Shifts.All.Count(shift => Shifts.IsServed(d, shift, start, end));
             int totalCapacity = _staff.Sum(s => MaxPossibleAssignments(s, start, end));
             if (totalCapacity < totalSlots)
             {
@@ -141,7 +147,7 @@ namespace acc6_touban_kibou.Allocation
             _needsDay.Clear();
             for (var d = start; d <= end; d = d.AddDays(1))
                 foreach (var s in _staff)
-                    if (s.CanWork(d, ShiftType.Day)) _needsDay.Add(s);
+                    if (CanWork(s, d, ShiftType.Day)) _needsDay.Add(s);
 
             // 割り当て不可日や回数の上限で均等な回数（floor 回）に届かない人は、入れる最大回数に固定して差1以下の対象から外し、
             // 残りの枠を残りの人で分ける（残りの人の floor が上がって届かなくなる人が出たら、その人も外す）
@@ -193,7 +199,7 @@ namespace acc6_touban_kibou.Allocation
                 Exempt = balance == CountBalance.Relaxed
                     ? new()
                     : _staff.Where(_exempt.Contains).Select(s => (s.Name, _periodTotal[s])).ToList(),
-                NoDayShift = _staff.Where(s => !_needsDay.Contains(s)).Select(s => s.Name).ToList(),
+                NoDayShift = _staff.Where(LacksDay).Select(s => s.Name).ToList(),
             };
         }
 
@@ -276,7 +282,10 @@ namespace acc6_touban_kibou.Allocation
                     if ((s.Shifts & ~set) == ShiftFlags.None) need += Math.Max(_minTotal[s], dayNeed);
                     else need += dayNeed;
                 }
-                if (need > (long)Shifts.CountOf(set) * _periodDays) return true;
+                long slots = 0;
+                for (var d = _start; d <= _end; d = d.AddDays(1))
+                    slots += Shifts.All.Count(shift => set.HasFlag(Shifts.Flag(shift)) && Shifts.IsServed(d, shift, _start, _end));
+                if (need > slots) return true;
             }
             return false;
         }
@@ -289,7 +298,8 @@ namespace acc6_touban_kibou.Allocation
             _unassigned.Clear();
             for (var d = start; d <= end; d = d.AddDays(1))
             {
-                foreach (var shift in Shifts.All) _unassigned.Add(new Slot(d, shift));
+                foreach (var shift in Shifts.All)
+                    if (Shifts.IsServed(d, shift, start, end)) _unassigned.Add(new Slot(d, shift));
             }
             _nodeCount = 0;
             _aborted = false;
@@ -299,19 +309,23 @@ namespace acc6_touban_kibou.Allocation
 
         private static SolveResult Fail(string message) => new() { Success = false, ErrorMessage = message };
 
+        /// <summary>そのシフトを配分する日で（初日の深夜・最終日の昼と準夜ではなく）、s が入れるか。</summary>
+        private bool CanWork(StaffMember s, DateOnly d, ShiftType shift) =>
+            Shifts.IsServed(d, shift, _start, _end) && s.CanWork(d, shift);
+
         /// <summary>
         /// ある担当者が期間中に理論上（他の担当者との競合を無視して）割り当てられ得る最大回数を求める
         /// （早い日から貪欲に採用するのが、割り当て間隔と週・月の回数の上限の下での最適解になる）。
         /// </summary>
         private int MaxPossibleAssignments(StaffMember s, DateOnly start, DateOnly end)
         {
-            if (s.ShiftPeriodMax != null) return MaxWithShiftLimits(s, start, end);
+            if (s.ShiftMonthlyMax != null) return MaxWithShiftLimits(s, start, end);
 
             int count = 0;
             var picker = new EarliestPicker(this, s);
             for (var d = start; d <= end; d = d.AddDays(1))
             {
-                if (picker.CanTake(d) && Shifts.All.Any(shift => s.CanWork(d, shift)))
+                if (picker.CanTake(d) && Shifts.All.Any(shift => CanWork(s, d, shift)))
                 {
                     picker.Take(d);
                     count++;
@@ -322,11 +336,11 @@ namespace acc6_touban_kibou.Allocation
 
         /// <summary>
         /// シフト別の上限がある人の最大回数。どのシフトに入るかで残りが変わり、早い日から選ぶだけでは求まらないので、
-        /// 「次に入れるまでの日数・今週の回数・今月の回数・今までのシフト別の回数」ごとの最大を1日ずつ進めて求める。
+        /// 「次に入れるまでの日数・今週の回数・今月の回数・今月のシフト別の回数」ごとの最大を1日ずつ進めて求める。
         /// </summary>
         private int MaxWithShiftLimits(StaffMember s, DateOnly start, DateOnly end)
         {
-            var max = s.ShiftPeriodMax!;
+            var max = s.ShiftMonthlyMax!;
             var states = new Dictionary<(int Wait, int Week, int Month, int A, int B, int C), int> { [default] = 0 };
             for (var d = start; d <= end; d = d.AddDays(1))
             {
@@ -341,7 +355,8 @@ namespace acc6_touban_kibou.Allocation
                 {
                     var (wait, week, month, a, b, c) = state;
                     if (newWeek) week = 0;
-                    if (newMonth) month = 0;
+                    // シフト別の上限も月ごとなので、月が変わったら数え直す
+                    if (newMonth) month = a = b = c = 0;
                     Put((Math.Max(0, wait - 1), week, month, a, b, c), n);
                     if (wait > 0 || week >= (s.WeeklyMax ?? int.MaxValue) || month >= (s.MonthlyMax ?? int.MaxValue)) continue;
                     // 上限のない項目は数えない（状態を増やさないため）
@@ -349,7 +364,7 @@ namespace acc6_touban_kibou.Allocation
                     foreach (var shift in Shifts.All)
                     {
                         int used = shift == ShiftType.Day ? a : shift == ShiftType.Evening ? b : c;
-                        if (!s.CanWork(d, shift) || used >= (max[(int)shift] ?? int.MaxValue)) continue;
+                        if (!CanWork(s, d, shift) || used >= (max[(int)shift] ?? int.MaxValue)) continue;
                         int add = max[(int)shift] == null ? 0 : 1;
                         Put((_minGapDays - 1, w2, m2, a + (shift == ShiftType.Day ? add : 0), b + (shift == ShiftType.Evening ? add : 0),
                             c + (shift == ShiftType.Night ? add : 0)), n + 1);
@@ -361,11 +376,11 @@ namespace acc6_touban_kibou.Allocation
         }
 
         /// <summary>
-        /// 期全体で入れる回数の上限。入れるシフトのすべてにシフト別の上限があれば、その合計。それ以外は上限なし（null）。
+        /// シフト別の上限から決まる、月に入れる回数の上限。入れるシフトのすべてにシフト別の上限があれば、その合計。それ以外は上限なし（null）。
         /// </summary>
-        private static int? PeriodMax(StaffMember s)
+        private static int? ShiftSumMonthlyMax(StaffMember s)
         {
-            if (s.ShiftPeriodMax is not { } max) return null;
+            if (s.ShiftMonthlyMax is not { } max) return null;
             int sum = 0;
             foreach (var shift in Shifts.All)
             {
@@ -376,9 +391,31 @@ namespace acc6_touban_kibou.Allocation
             return sum;
         }
 
-        /// <summary>s が、今回の期で shift をシフト別の上限まで使い切っているか。</summary>
-        private bool IsShiftFull(StaffMember s, ShiftType shift) =>
-            s.ShiftPeriodMax?[(int)shift] is int max && _periodCount[s][(int)shift] >= max;
+        /// <summary>月の回数の上限。「月何回まで」（MonthlyMax）と、シフト別の上限の合計の小さいほう。どちらもなければ null。</summary>
+        private static int? EffectiveMonthlyMax(StaffMember s) =>
+            (s.MonthlyMax, ShiftSumMonthlyMax(s)) switch
+            {
+                (int m, int sum) => Math.Min(m, sum),
+                (int m, null) => m,
+                (null, int sum) => sum,
+                _ => null,
+            };
+
+        /// <summary>s が、d の月に shift をシフト別の上限まで使い切っているか。</summary>
+        private bool IsShiftFull(StaffMember s, ShiftType shift, DateOnly d) =>
+            s.ShiftMonthlyMax?[(int)shift] is int max &&
+            _monthShiftCount.TryGetValue((s, StaffMember.MonthOf(d)), out var counts) && counts[(int)shift] >= max;
+
+        // 各人の月（MonthOf）ごとのシフト別の回数（シフト別の上限がある人だけ数える）
+        private readonly Dictionary<(StaffMember, int), int[]> _monthShiftCount = new();
+
+        private void CountMonthShift(StaffMember s, Slot slot, int add)
+        {
+            if (s.ShiftMonthlyMax == null) return;
+            var key = (s, StaffMember.MonthOf(slot.Date));
+            if (!_monthShiftCount.TryGetValue(key, out var counts)) _monthShiftCount[key] = counts = new int[Shifts.Count];
+            counts[(int)slot.Shift] += add;
+        }
 
         /// <summary>
         /// 早い日から順に、割り当て間隔と週・月の回数の上限を守って日を選んでいくための状態。
@@ -390,13 +427,14 @@ namespace acc6_touban_kibou.Allocation
             private readonly ScheduleSolver _solver;
             private readonly StaffMember _s;
             private DateOnly? _last;
-            private int _week, _weekLeft, _month, _monthLeft, _periodLeft;
+            private readonly int? _monthlyMax;
+            private int _week, _weekLeft, _month, _monthLeft;
 
             public EarliestPicker(ScheduleSolver solver, StaffMember s)
             {
                 _solver = solver;
                 _s = s;
-                _periodLeft = PeriodMax(s) is int max ? max - solver._periodTotal[s] : int.MaxValue;
+                _monthlyMax = EffectiveMonthlyMax(s);
                 _last = null;
                 _week = _month = -1;
                 _weekLeft = _monthLeft = 0;
@@ -404,7 +442,6 @@ namespace acc6_touban_kibou.Allocation
 
             public bool CanTake(DateOnly d)
             {
-                if (_periodLeft <= 0) return false;
                 if (_last != null && d.DayNumber - _last.Value.DayNumber < _solver._minGapDays) return false;
                 if (_s.WeeklyMax is int weekly)
                 {
@@ -412,7 +449,7 @@ namespace acc6_touban_kibou.Allocation
                     if (week != _week) { _week = week; _weekLeft = weekly - _solver.CountInWeek(_s, d); }
                     if (_weekLeft <= 0) return false;
                 }
-                if (_s.MonthlyMax is int monthly)
+                if (_monthlyMax is int monthly)
                 {
                     int month = StaffMember.MonthOf(d);
                     if (month != _month) { _month = month; _monthLeft = monthly - _solver.CountInMonth(_s, d); }
@@ -426,7 +463,6 @@ namespace acc6_touban_kibou.Allocation
                 _last = d;
                 _weekLeft--;
                 _monthLeft--;
-                _periodLeft--;
             }
         }
 
@@ -559,7 +595,7 @@ namespace acc6_touban_kibou.Allocation
             }
             foreach (var shift in Shifts.All)
             {
-                if (!_assignment.ContainsKey(new Slot(d, shift)) && s.CanWork(d, shift) && !IsShiftFull(s, shift)) return true;
+                if (!_assignment.ContainsKey(new Slot(d, shift)) && CanWork(s, d, shift) && !IsShiftFull(s, shift, d)) return true;
             }
             return false;
         }
@@ -577,7 +613,7 @@ namespace acc6_touban_kibou.Allocation
         /// <summary>現在の割り当て状態で、担当者 s を slot に割り当てても全条件を満たすか。</summary>
         private bool IsFeasible(Slot slot, StaffMember s)
         {
-            if (!s.CanWork(slot.Date, slot.Shift)) return false;
+            if (!CanWork(s, slot.Date, slot.Shift)) return false;
 
             // 同じ日のほかのシフトに入っている人は不可
             foreach (var otherShift in Shifts.All)
@@ -596,7 +632,7 @@ namespace acc6_touban_kibou.Allocation
 
             if (s.WeeklyMax is int weekly && CountInWeek(s, slot.Date) >= weekly) return false;
             if (s.MonthlyMax is int monthly && CountInMonth(s, slot.Date) >= monthly) return false;
-            if (IsShiftFull(s, slot.Shift)) return false;
+            if (IsShiftFull(s, slot.Shift, slot.Date)) return false;
             return true;
         }
 
@@ -648,8 +684,8 @@ namespace acc6_touban_kibou.Allocation
         /// </summary>
         private static int[] ShiftWeights(StaffMember s)
         {
-            bool byLimit = Shifts.All.All(shift => !s.Allows(shift) || s.ShiftPeriodMax?[(int)shift] != null);
-            return Shifts.All.Select(shift => !s.Allows(shift) ? 0 : byLimit ? s.ShiftPeriodMax![(int)shift]!.Value : 1).ToArray();
+            bool byLimit = Shifts.All.All(shift => !s.Allows(shift) || s.ShiftMonthlyMax?[(int)shift] != null);
+            return Shifts.All.Select(shift => !s.Allows(shift) ? 0 : byLimit ? s.ShiftMonthlyMax![(int)shift]!.Value : 1).ToArray();
         }
 
         /// <summary>s の今回の回数が count になっても、最高回数と「最高回数に達してよい人数」の範囲内か。</summary>
@@ -663,6 +699,7 @@ namespace acc6_touban_kibou.Allocation
             _staffDates[staff].Add(slot.Date);
             _count[staff][(int)slot.Shift]++;
             _periodCount[staff][(int)slot.Shift]++;
+            CountMonthShift(staff, slot, 1);
             if (_isHoliday(slot.Date)) _holidayCount[staff]++;
             if (++_periodTotal[staff] == _maxTotal[staff] && _quotaGroup.Contains(staff)) _atMaxGroup++;
         }
@@ -673,6 +710,7 @@ namespace acc6_touban_kibou.Allocation
             _staffDates[staff].Remove(slot.Date);
             _count[staff][(int)slot.Shift]--;
             _periodCount[staff][(int)slot.Shift]--;
+            CountMonthShift(staff, slot, -1);
             if (_isHoliday(slot.Date)) _holidayCount[staff]--;
             if (_periodTotal[staff]-- == _maxTotal[staff] && _quotaGroup.Contains(staff)) _atMaxGroup--;
         }

@@ -6,12 +6,13 @@ namespace acc6_touban_kibou.Allocation;
 public record AllocationDay(DateOnly Date, string? Holiday, string[] Staff);
 
 /// <summary>
-/// 担当者 1 人の回数。Counts は今回の昼・準夜・深夜の回数、PastCounts・PastHoliday は前回・前々回の合計。
-/// Assumed は、当番のない期をほかの人の平均とみなした値が PastCounts に入っているとき true。
+/// 担当者 1 人の回数。Counts は今回の昼・準夜・深夜の回数、PastCounts・PastHoliday は前回・前々回に実際に入った回数の合計。
+/// Assumed は、前回・前々回に当番のない期があり、配分ではその期をほかの人の平均とみなして計算したとき true（みなした回数は PastCounts に含めない）。
+/// AssumedText は、そのみなした回数（例「前回 7回・前々回 7回」）。記録する前に保存した結果では null で、PastCounts にみなした回数が入っている。
 /// Blocked は、期間中に 1 日も入れないシフト（昼・準夜・深夜の順）で、担当シフトにないものと、全部の日が NG のもの。HolidayBlocked は休日に 1 日も入れないとき true。
 /// </summary>
 public record AllocationStaff(string Name, string Shifts, string Limit, int[] Counts, int Holiday, int[] PastCounts, int PastHoliday, bool Assumed,
-    bool[]? Blocked = null, bool HolidayBlocked = false)
+    bool[]? Blocked = null, bool HolidayBlocked = false, string? AssumedText = null)
 {
     // Blocked を記録する前に保存した結果では、入れるシフトの書き方（例「昼・深夜」「昼のみ」）から判断する
     public bool IsBlocked(int shift) => Blocked != null ? Blocked[shift]
@@ -33,26 +34,40 @@ public class AllocationResult
     public string? CreatedBy { get; init; }
     /// <summary>前回・前々回の結果 CSV を使ったとき true（回数を「今回 (累計)」で表示する）。</summary>
     public required bool HasHistory { get; init; }
-    /// <summary>注意（昼シフトが 0 回の人がいるなど）。なければ null。</summary>
-    public string? Warning { get; init; }
+    /// <summary>注意：昼シフトに入れるのに 0 回の人がいるとき。昼が担当外・全部の日が NG の人は含めない。なければ null（保存せず、表示のたびに求める）。</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string? Warning
+    {
+        get
+        {
+            var names = Staff.Where(s => s.Counts[(int)ShiftType.Day] == 0 && !s.IsBlocked((int)ShiftType.Day)).Select(s => s.Name).ToList();
+            return names.Count == 0 ? null : "昼シフトが0回の人がいます: " + string.Join("、", names);
+        }
+    }
     public required List<string> Notes { get; init; }
     public required List<AllocationDay> Days { get; init; }
     public required List<AllocationStaff> Staff { get; init; }
+    /// <summary>氏名 → 表示名（配分したときの Staff.DisplayName。表示名のない人と、記録する前に保存した結果では入っていない）。</summary>
+    public Dictionary<string, string>? DisplayNames { get; init; }
+
+    /// <summary>シフト表・CSV に出す名前。表示名があれば表示名、なければ氏名。</summary>
+    public string Display(string name) => DisplayNames != null && DisplayNames.TryGetValue(name, out var display) ? display : name;
 
     private static readonly string[] Weekdays = { "日", "月", "火", "水", "木", "金", "土" };
 
     /// <summary>
-    /// 配分アプリの「CSVで保存」と同じ形式。次の期の「前回の結果 CSV」としてそのまま使える（配分アプリでも読めるよう、見出しは「夜」のまま）。
+    /// 配分アプリの「CSVで保存」と同じ形式。次の期の「前回の結果 CSV」としてそのまま使える（配分アプリでも読めるよう、見出しは「夜」のまま）。担当者は表示名で書く。
     /// </summary>
     public string ToCsv()
     {
         static string Field(string v) => v.Contains(',') || v.Contains('"') ? "\"" + v.Replace("\"", "\"\"") + "\"" : v;
 
-        var sb = new StringBuilder("Date,Day,昼,準夜,夜\r\n");
+        // 列は深夜・昼・準夜の順（Shifts.TableOrder）。読み込みは見出しの名前で列を探すので、並びが違う古い CSV も読める
+        var sb = new StringBuilder("Date,Day," + string.Join(",", Allocation.Shifts.TableOrder.Select(s => s == ShiftType.Night ? "夜" : Allocation.Shifts.Label(s))) + "\r\n");
         foreach (var d in Days)
         {
             var day = Weekdays[(int)d.Date.DayOfWeek] + (d.Holiday != null ? "祝" : "");
-            sb.Append($"{d.Date.Year}/{d.Date.Month}/{d.Date.Day},{day},{string.Join(",", d.Staff.Select(Field))}\r\n");
+            sb.Append($"{d.Date.Year}/{d.Date.Month}/{d.Date.Day},{day},{string.Join(",", Allocation.Shifts.TableOrder.Select(s => d.Staff[(int)s]).Select(n => Field(string.IsNullOrEmpty(n) ? n : Display(n))))}\r\n");
         }
         return sb.ToString();
     }

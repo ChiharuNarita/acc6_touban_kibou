@@ -1,4 +1,4 @@
-// データベース管理の編集モーダル。
+// 名簿管理の編集モーダル。
 // 「編集」で行の値を入れて開き、「確認」で変更前・変更後を並べ、「確定」でフォームを送信する（DB への反映はサーバー側）。
 (function () {
     const dialog = document.getElementById('staff-dialog');
@@ -6,6 +6,9 @@
 
     const form = document.getElementById('staff-form');
     const name = document.getElementById('staff-name');
+    // 表示名（DB に DisplayName の列があるときだけ入力欄がある）
+    const displayName = document.getElementById('staff-display-name');
+    const displayNameText = value => value || '（なし）';
     const mail = document.getElementById('staff-mail');
     const statusA = document.getElementById('staff-status-a');
     const statusB = document.getElementById('staff-status-b');
@@ -127,6 +130,7 @@
         document.getElementById('staff-id').value = values.id;
         document.getElementById('staff-id-text').textContent = isCreate ? '登録時に自動で付きます' : values.id;
         name.value = values.name;
+        if (displayName) displayName.value = values.displayName;
         mail.value = values.mail;
         statusA.checked = values.status.includes('A');
         statusB.checked = values.status.includes('B');
@@ -150,6 +154,7 @@
         btn.addEventListener('click', () => open({
             id: btn.dataset.id,
             name: btn.dataset.name || '',
+            displayName: btn.dataset.displayName || '',
             mail: btn.dataset.mail || '',
             status: btn.dataset.status || '',
             role: btn.dataset.role || '',
@@ -164,7 +169,7 @@
     });
 
     document.querySelector('.staff-create')?.addEventListener('click', () =>
-        open({ id: '', name: '', mail: '', status: '', role: '', condition: '', weekly: '', monthly: '', shiftMax: '', weekdayNg: '', reason: '', exclude: false }, true));
+        open({ id: '', name: '', displayName: '', mail: '', status: '', role: '', condition: '', weekly: '', monthly: '', shiftMax: '', weekdayNg: '', reason: '', exclude: false }, true));
 
     dialog.addEventListener('click', e => {
         const action = e.target.closest('[data-action]')?.dataset.action;
@@ -185,6 +190,7 @@
             for (const [label, value] of [
                 ['ID', original.id],
                 ['氏名', original.name],
+                ...(displayName ? [['表示名', displayNameText(original.displayName)]] : []),
                 ['メールアドレス', original.mail],
                 ['担当シフト', shiftText(original.status)],
                 ['権限', roleText(original.role)],
@@ -200,6 +206,7 @@
             showStep('delete');
         } else if (action === 'confirm') {
             name.value = normalizeName(name.value);
+            if (displayName) displayName.value = normalizeName(displayName.value);
             mail.value = mail.value.trim();
             excludeReason.value = excludeReason.value.trim();
 
@@ -221,6 +228,7 @@
             const rows = [
                 ['ID', original.id, creating ? '登録時に自動で付きます' : original.id],
                 ['氏名', original.name, name.value],
+                ...(displayName ? [['表示名', displayNameText(original.displayName), displayNameText(displayName.value)]] : []),
                 ['メールアドレス', original.mail, mail.value],
                 ['担当シフト', shiftText(original.status), shiftText(statusValue())],
                 ['権限', roleText(original.role), roleText(role.value)],

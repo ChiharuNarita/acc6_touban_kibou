@@ -3,10 +3,10 @@ namespace acc6_touban_kibou.Allocation;
 /// <summary>アップロードされた前回・前々回の結果 CSV。</summary>
 public record AllocationFile(string Name, byte[] Bytes);
 
-/// <summary>配分 1 回分の入力。StaffCsv は管理者ページの「CSVで出力」と同じ中身。</summary>
+/// <summary>配分 1 回分の入力。StaffCsv は管理者ページの「CSVで出力」と同じ中身。DisplayNames は氏名 → 表示名（表示名のある人だけ）。</summary>
 public record AllocationInput(
     int Year, int No, DateOnly Start, DateOnly End, int GapDays, string StaffCsv,
-    AllocationFile? Prev, AllocationFile? Prev2, string? CreatedBy);
+    AllocationFile? Prev, AllocationFile? Prev2, string? CreatedBy, IReadOnlyDictionary<string, string>? DisplayNames = null);
 
 public enum AllocationState { Running, Done, Failed }
 
@@ -78,7 +78,8 @@ public class AllocationRunner
     {
         var data = StaffCsvLoader.Parse(input.StaffCsv);
         var staff = data.Staff;
-        var history = LoadHistory(staff, input.Prev, input.Prev2);
+        var displayNames = input.DisplayNames ?? new Dictionary<string, string>();
+        var history = LoadHistory(staff, input.Prev, input.Prev2, displayNames);
         var calendar = await JapaneseHolidays.LoadAsync(input.Start, input.End);
 
         var solved = new ScheduleSolver(staff, input.GapDays, calendar.IsHoliday, history.ByStaff).Solve(input.Start, input.End);
@@ -109,17 +110,19 @@ public class AllocationRunner
             CreatedAt = Services.DateText.JapanNow(),
             CreatedBy = input.CreatedBy,
             HasHistory = history.Files.Count > 0,
-            Warning = NoDayShiftNote(solved),
+            DisplayNames = staff.Where(s => displayNames.ContainsKey(s.Name)).ToDictionary(s => s.Name, s => displayNames[s.Name]),
             Notes = new List<string> { TotalRangeNote(staff, solved, history), LimitNote(staff), $"祝日: {calendar.SourceDescription}", HistoryNote(history) },
             Days = days,
             Staff = staff.Select(s =>
             {
                 var h = history.ByStaff.GetValueOrDefault(s);
                 return new AllocationStaff(s.Name, Shifts.Describe(s.Shifts), s.LimitText(), counts[s], holidays[s],
-                    h?.Counts ?? new int[Shifts.Count], h?.Holiday ?? 0, h?.Assumed ?? false,
+                    // 表の累計には、実際に入った回数だけを出す
+                    Shifts.All.Select(shift => h?.Actual(shift) ?? 0).ToArray(), h?.ActualHoliday ?? 0, h?.Assumed ?? false,
                     Shifts.All.Select(shift => !days.Any(d => s.CanWork(d.Date, shift))).ToArray(),
                     // 期間に休日がなければ、休日に入れないとはみなさない
-                    days.Any(d => calendar.IsHoliday(d.Date)) && !days.Any(d => calendar.IsHoliday(d.Date) && Shifts.All.Any(shift => s.CanWork(d.Date, shift))));
+                    days.Any(d => calendar.IsHoliday(d.Date)) && !days.Any(d => calendar.IsHoliday(d.Date) && Shifts.All.Any(shift => s.CanWork(d.Date, shift))),
+                    history.AssumedText.GetValueOrDefault(s));
             }).ToList(),
         }, null);
     }
@@ -130,15 +133,15 @@ public class AllocationRunner
     {
         public required Dictionary<StaffMember, StaffHistory> ByStaff { get; init; }
         public required List<string> Files { get; init; }
-        /// <summary>前回・前々回のどちらかに当番が無い人。例: 「○○（前回・前々回）」</summary>
-        public required List<string> NotInHistory { get; init; }
+        /// <summary>前回・前々回のどちらかに当番が無い人と、平均とみなした回数。例: 「前回 7回・前々回 7回」</summary>
+        public required Dictionary<StaffMember, string> AssumedText { get; init; }
     }
 
     /// <summary>
     /// 前回・前々回の結果 CSV から、今回の各担当者の回数を数える（どちらも任意）。
     /// その期に当番が無い人は、ほかの担当者の平均回数を持っているとみなす（0 回のままだと、今回に当番が集中するため）。
     /// </summary>
-    private static HistoryInfo LoadHistory(List<StaffMember> staff, AllocationFile? prev, AllocationFile? prev2)
+    private static HistoryInfo LoadHistory(List<StaffMember> staff, AllocationFile? prev, AllocationFile? prev2, IReadOnlyDictionary<string, string> displayNames)
     {
         var results = new List<ShiftResultData>();
         var labels = new List<string>();
@@ -155,16 +158,20 @@ public class AllocationRunner
         for (var i = 0; i < perPeriod.Count; i++)
         {
             var present = new Dictionary<StaffMember, StaffHistory>();
+            // 結果 CSV は表示名で書いてあることがあるので、氏名で見つからなければ表示名で探す
             foreach (var s in staff)
-                if (perPeriod[i].TryGetValue(ShiftResultCsvLoader.NameKey(s.Name), out var h)) present[s] = h;
+                if (perPeriod[i].TryGetValue(ShiftResultCsvLoader.NameKey(s.Name), out var h)
+                    || (displayNames.TryGetValue(s.Name, out var display) && perPeriod[i].TryGetValue(ShiftResultCsvLoader.NameKey(display), out h)))
+                    present[s] = h;
             var others = present.Values.ToList();
             foreach (var s in staff)
             {
                 if (present.TryGetValue(s, out var h)) periodsByStaff[s].Add(h);
                 else
                 {
-                    periodsByStaff[s].Add(StaffHistory.AverageOf(others, s.Name, s.Shifts));
-                    missingByStaff[s].Add(labels[i]);
+                    var assumed = StaffHistory.AverageOf(others, s.Name, s.Shifts);
+                    periodsByStaff[s].Add(assumed);
+                    missingByStaff[s].Add($"{labels[i]} {assumed.Total}回");
                 }
             }
         }
@@ -173,8 +180,7 @@ public class AllocationRunner
         {
             ByStaff = perPeriod.Count == 0 ? new() : staff.ToDictionary(s => s, s => StaffHistory.Sum(s.Name, periodsByStaff[s])),
             Files = results.Select(r => r.FileName).ToList(),
-            NotInHistory = staff.Where(s => missingByStaff[s].Count > 0)
-                .Select(s => $"{s.Name}（{string.Join("・", missingByStaff[s])}）").ToList(),
+            AssumedText = staff.Where(s => missingByStaff[s].Count > 0).ToDictionary(s => s, s => string.Join("・", missingByStaff[s])),
         };
     }
 
@@ -194,8 +200,10 @@ public class AllocationRunner
                     string.Join("、", result.Exempt.Select(e => $"{e.Name} {e.Count}回")) + "）";
         if (history.Files.Count == 0) return note;
 
-        var total = staff.Select(s => current[s] + (history.ByStaff.TryGetValue(s, out var h) ? h.Total : 0)).ToList();
-        note += $"／1年分（前回・前々回＋今回）の合計: {Range(total)}";
+        // 当番が無い期のある人は、1 年分の実際の回数がほかの人より少なくて当然なので、範囲には含めない
+        var total = staff.Where(s => !history.ByStaff[s].Assumed).Select(s => current[s] + history.ByStaff[s].Total).ToList();
+        if (total.Count == 0) return note;
+        note += $"／1年分（前回・前々回＋今回）の合計: {Range(total)}" + (total.Count < staff.Count ? "（＊の人を除く）" : "");
         if (result.Balance != CountBalance.CumulativeMinimized)
             note += "（割り当て不可日などのため、1年分の合計の差を最小にできませんでした）";
         else if (total.Max() - total.Min() > 1)
@@ -210,15 +218,7 @@ public class AllocationRunner
             : string.Join("、", limited.Select(s => $"{s.Name}（{s.LimitText()}）")));
     }
 
-    private static string? NoDayShiftNote(SolveResult result) => result.NoDayShift.Count == 0 ? null
-        : "昼シフトが0回の人がいます: " + string.Join("、", result.NoDayShift);
-
-    private static string HistoryNote(HistoryInfo info)
-    {
-        if (info.Files.Count == 0) return "前回・前々回の結果CSV: 未選択（今回の希望だけで計算）";
-        var note = "前回・前々回: " + string.Join(", ", info.Files);
-        if (info.NotInHistory.Count > 0)
-            note += "／当番が無い期を、その期の他の人の平均回数として計算した人（表の＊）: " + string.Join("、", info.NotInHistory);
-        return note;
-    }
+    // 平均とみなした人は、回数の表の下に注意書きで出す（AssumedText）
+    private static string HistoryNote(HistoryInfo info) => info.Files.Count == 0
+        ? "前回・前々回の結果CSV: 未選択（今回の希望だけで計算）" : "前回・前々回: " + string.Join(", ", info.Files);
 }

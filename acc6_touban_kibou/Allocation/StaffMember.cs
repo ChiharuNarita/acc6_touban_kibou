@@ -15,17 +15,17 @@ namespace acc6_touban_kibou.Allocation
         /// <summary>月（暦の月）に入れてよい回数の上限。上限なしは null。</summary>
         public int? MonthlyMax { get; init; }
 
-        /// <summary>シフト別の、1つの期を通して入れてよい回数の上限（昼・準夜・夜の順。上限のないシフトは null）。1つも上限がなければ null。</summary>
-        public int?[]? ShiftPeriodMax { get; init; }
+        /// <summary>シフト別の、月（暦の月）に入れてよい回数の上限（昼・準夜・夜の順。上限のないシフトは null）。1つも上限がなければ null。</summary>
+        public int?[]? ShiftMonthlyMax { get; init; }
 
-        /// <summary>回数の上限の画面の書き方。例: 週2まで・月8まで・期全体で昼1・深夜2まで（上限なしは空）</summary>
+        /// <summary>回数の上限の画面の書き方。例: 週2まで・月8まで・月に昼1・深夜2まで（上限なしは空）</summary>
         public string LimitText()
         {
             var parts = new List<string>();
             if (WeeklyMax is int w) parts.Add($"週{w}まで");
             if (MonthlyMax is int m) parts.Add($"月{m}まで");
-            if (ShiftPeriodMax is { } max)
-                parts.Add("期全体で" + string.Join("・", Allocation.Shifts.All.Where(s => max[(int)s] != null).Select(s => Allocation.Shifts.Label(s) + max[(int)s])) + "まで");
+            if (ShiftMonthlyMax is { } max)
+                parts.Add("月に" +string.Join("・", Allocation.Shifts.All.Where(s => max[(int)s] != null).Select(s => Allocation.Shifts.Label(s) + max[(int)s])) + "まで");
             return string.Join("・", parts);
         }
 

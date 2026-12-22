@@ -26,6 +26,15 @@ namespace acc6_touban_kibou.Allocation
         public int[] Counts { get; } = new int[Shifts.Count];
         public int Holiday { get; set; }
         public int Total => Counts.Sum();
+
+        /// <summary>Counts・Holiday のうち、当番が無い期を他の人の平均とみなした分（実際には入っていない回数）。</summary>
+        public int[] AssumedCounts { get; } = new int[Shifts.Count];
+        public int AssumedHoliday { get; set; }
+
+        /// <summary>実際に入った回数（画面にはこちらを出す。配分の均等化には、みなした分を含む Counts・Holiday を使う）。</summary>
+        public int Actual(ShiftType shift) => Counts[(int)shift] - AssumedCounts[(int)shift];
+        public int ActualTotal => Total - AssumedCounts.Sum();
+        public int ActualHoliday => Holiday - AssumedHoliday;
         public int this[ShiftType shift] => Counts[(int)shift];
 
         /// <summary>true: 前回・前々回のどちらか（または両方）に当番が無いため、その期は他の人の平均を仮定した値を含む。</summary>
@@ -44,6 +53,8 @@ namespace acc6_touban_kibou.Allocation
             var shifts = Shifts.All.Where(s => allowed.HasFlag(Shifts.Flag(s))).ToList();
             for (int i = 0; i < shifts.Count; i++)
                 h.Counts[(int)shifts[i]] = total / shifts.Count + (i < total % shifts.Count ? 1 : 0);
+            h.Counts.CopyTo(h.AssumedCounts, 0);
+            h.AssumedHoliday = h.Holiday;
             return h;
         }
 
@@ -53,8 +64,13 @@ namespace acc6_touban_kibou.Allocation
             var sum = new StaffHistory { Name = name, Assumed = periods.Any(p => p.Assumed) };
             foreach (var p in periods)
             {
-                for (int i = 0; i < Shifts.Count; i++) sum.Counts[i] += p.Counts[i];
+                for (int i = 0; i < Shifts.Count; i++)
+                {
+                    sum.Counts[i] += p.Counts[i];
+                    sum.AssumedCounts[i] += p.AssumedCounts[i];
+                }
                 sum.Holiday += p.Holiday;
+                sum.AssumedHoliday += p.AssumedHoliday;
             }
             return sum;
         }

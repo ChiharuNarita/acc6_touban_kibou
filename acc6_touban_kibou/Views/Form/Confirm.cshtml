@@ -2,8 +2,8 @@
 @{
     ViewData["Title"] = "入力内容の確認";
     ViewData["User"] = Model.User;
-    // 入れるシフトに選んだシフトだけ列を出す（A → B → C の順）
-    var shifts = ShiftCodes.Normalize(Model.Draft.Shifts);
+    // 入れるシフトだけ列を出す。並びは深夜（C）・昼（A）・準夜（B）の順（深夜はその日の朝の勤務。カレンダーは昼・準夜・深夜のまま）
+    var shifts = new[] { "C", "A", "B" }.Where(ShiftCodes.Normalize(Model.Draft.Shifts).Contains).ToList();
 
     // 日曜・祝日はピンク、土曜は水色（フォームのカレンダーと同じ）
     string DayClass(DateOnly date) =>

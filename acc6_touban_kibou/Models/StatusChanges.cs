@@ -41,7 +41,27 @@ public class StatusChanges
         var changed = ShiftCodes.All.Where(c => _times.TryGetValue(c, out var t) && t > submittedAt).ToList();
         var added = changed.Where(c => _status.Contains(c) && !shifts.Contains(c)).ToList();
         var removed = changed.Where(c => !_status.Contains(c) && shifts.Contains(c)).ToList();
-        if (added.Count == 0 && removed.Count == 0) return (added, removed);
+        Change(shifts, unavailable, added, removed, condition, start, end);
+        return (added, removed);
+    }
+
+    /// <summary>
+    /// 入れるシフト（shifts）を担当シフト（status）にそろえ、加えた・外したシフトを返す。入れるシフトは本人が変えられないので、
+    /// シフト希望の画面と送信では、いつも名簿の担当シフトを使う。加えたシフトの入れない日の決め方は ApplyTo と同じ。
+    /// </summary>
+    public static (List<string> Added, List<string> Removed) AlignTo(IReadOnlyList<string> status, List<string> shifts,
+        Dictionary<string, List<DateOnly>> unavailable, StaffCondition? condition, DateOnly start, DateOnly end)
+    {
+        var added = status.Where(c => !shifts.Contains(c)).ToList();
+        var removed = shifts.Where(c => !status.Contains(c)).ToList();
+        Change(shifts, unavailable, added, removed, condition, start, end);
+        return (added, removed);
+    }
+
+    private static void Change(List<string> shifts, Dictionary<string, List<DateOnly>> unavailable, List<string> added, List<string> removed,
+        StaffCondition? condition, DateOnly start, DateOnly end)
+    {
+        if (added.Count == 0 && removed.Count == 0) return;
 
         var submitted = shifts.ToList();
         bool OffInAll(DateOnly d) => submitted.Count > 0 && submitted.All(c => unavailable.TryGetValue(c, out var days) && days.Contains(d));
@@ -59,6 +79,5 @@ public class StatusChanges
         shifts.AddRange(result);
         foreach (var code in removed) unavailable.Remove(code);
         foreach (var (code, days) in newDays) unavailable[code] = days;
-        return (added, removed);
     }
 }

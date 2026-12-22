@@ -1,0 +1,82 @@
+﻿/* 運転当番希望調査 マニュアル（A4 縦・印刷用）。build_manual.py が HTML を作り、Edge で PDF にする */
+@page {
+  size: A4;
+  margin: 14mm 16mm 16mm;
+  @bottom-left { content: var(--footer, ""); font-size: 8pt; color: #666; }
+  @bottom-center { content: counter(page); font-size: 9pt; color: #333; }
+}
+@page cover { @bottom-left { content: none; } }
+
+* { box-sizing: border-box; }
+html { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+body {
+  margin: 0;
+  font-family: "BIZ UDPGothic", "Yu Gothic UI", "Yu Gothic", "Meiryo", sans-serif;
+  font-size: 9.6pt;
+  line-height: 1.6;
+  color: #222;
+}
+
+.page { break-before: page; }
+.page:first-child { break-before: auto; }
+
+/* 表紙 */
+.cover-band { background: #f0f0f0; margin: 0 -16mm; padding: 40mm 16mm 18mm; }
+.cover-band .en { color: #888; font-size: 12pt; margin: 0; }
+.cover-band h1 { font-size: 34pt; margin: 2mm 0 0; font-weight: 700; letter-spacing: .02em; }
+.cover-band .sub { font-size: 20pt; color: #888; margin: 2mm 0 0; }
+.toc { margin-top: 10mm; }
+.toc h2 { font-size: 14pt; border-bottom: 1.5px solid #222; padding-bottom: 1.5mm; margin: 0 0 1mm; }
+.toc table { width: 100%; border-collapse: collapse; }
+.toc td { border-bottom: 1px solid #ccc; padding: 1.1mm 2mm; font-size: 10.5pt; }
+.toc td.no { color: #888; width: 14mm; }
+.toc td.pg { text-align: right; width: 12mm; }
+.edited { text-align: right; font-weight: 700; margin-top: 5mm; font-size: 10.5pt; }
+
+/* 章の見出し */
+.chapter-head { background: #f0f0f0; margin: 0 -16mm 5mm; padding: 4mm 16mm 3.5mm; }
+.chapter-head h2 { margin: 0; font-size: 19pt; font-weight: 700; }
+.chapter-head .no { color: #888; margin-right: 3mm; }
+h3 { font-size: 11.5pt; margin: 5mm 0 1.5mm; }
+p { margin: 0 0 2mm; }
+
+/* 画面画像 */
+figure { margin: 0 0 3mm; }
+figure img { display: block; width: 100%; border: 1px solid #bbb; }
+figure.half img { width: 100%; }
+figcaption { text-align: center; font-size: 8.5pt; color: #555; margin-top: 1mm; }
+.row { display: flex; gap: 6mm; align-items: flex-start; margin-bottom: 3mm; }
+.row > figure { flex: 0 0 56%; margin: 0; }
+.row > .side { flex: 1; }
+
+/* 番号付きの説明（画像の番号と同じ色） */
+ol.marks { list-style: none; margin: 0 0 3mm; padding: 0; counter-reset: m var(--start, 0); }
+ol.marks > li { counter-increment: m; position: relative; padding-left: 7.5mm; margin: 0 0 1.4mm; }
+ol.marks > li::before {
+  content: counter(m);
+  position: absolute; left: 0; top: .1em;
+  width: 5.2mm; height: 5.2mm; border-radius: 50%;
+  background: #d9480f; color: #fff; font-weight: 700; font-size: 8.5pt;
+  display: flex; align-items: center; justify-content: center;
+}
+ol.marks b { margin-right: 2mm; }
+
+/* 囲みの注意 */
+.note { background: #f2f2f2; border-radius: 2mm; padding: 2.5mm 4mm; margin: 0 0 3mm; }
+.note .t { font-weight: 700; display: block; }
+.red { color: #d00; }
+
+/* Q&A */
+.qa { border-bottom: 1px solid #ccc; padding: 2mm 0; }
+.qa .q, .qa .a { position: relative; padding-left: 8mm; }
+.qa .q { font-weight: 700; margin-bottom: 1mm; }
+.qa .q::before, .qa .a::before {
+  position: absolute; left: 0; top: .05em; width: 5.2mm; height: 5.2mm; border-radius: 50%;
+  display: flex; align-items: center; justify-content: center; color: #fff; font-size: 8.5pt; font-weight: 700;
+}
+.qa .q::before { content: "Q"; background: #333; }
+.qa .a::before { content: "A"; background: #888; }
+
+table.list { border-collapse: collapse; width: 100%; margin: 0 0 3mm; }
+table.list th, table.list td { border: 1px solid #ccc; padding: 1.2mm 2mm; text-align: left; vertical-align: top; }
+table.list th { background: #f5f5f5; white-space: nowrap; width: 26mm; }

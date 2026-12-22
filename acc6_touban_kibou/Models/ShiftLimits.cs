@@ -1,7 +1,7 @@
 namespace acc6_touban_kibou.Models;
 
 /// <summary>
-/// シフト別の期全体の上限（Staff.ShiftPeriodMax）。DB・CSV には「A1,C2」（期全体で昼は 1 回まで、深夜は 2 回まで）のように書き、上限のないシフトは書かない。
+/// シフト別の月あたりの上限（Staff.ShiftMonthlyMax）。DB・CSV には「A1,C2」（毎月、昼は 1 回まで、深夜は 2 回まで）のように書き、上限のないシフトは書かない。
 /// </summary>
 public class ShiftLimits
 {
@@ -28,7 +28,7 @@ public class ShiftLimits
     // DB・CSV の書き方（例「A1,C2」）。上限がなければ null
     public string? Format() => IsEmpty ? null : string.Join(",", ShiftCodes.All.Where(_max.ContainsKey).Select(c => c + _max[c]));
 
-    // 画面の書き方（例「期全体で昼1・深夜2まで」）。上限がなければ null
+    // 画面の書き方（例「月に昼1・深夜2まで」）。上限がなければ null
     public string? Text() => IsEmpty ? null
-        : "期全体で" + string.Join("・", ShiftCodes.All.Where(_max.ContainsKey).Select(c => ShiftCodes.Name(c) + _max[c])) + "まで";
+        : "月に" + string.Join("・", ShiftCodes.All.Where(_max.ContainsKey).Select(c => ShiftCodes.Name(c) + _max[c])) + "まで";
 }

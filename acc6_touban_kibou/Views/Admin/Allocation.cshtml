@@ -96,7 +96,7 @@ else
     @if (against.Count > 0)
     {
         <div class="card check-summary is-note">
-            <p><strong>参考：</strong>本人の提出では入れる日ですが、データベース管理に登録された条件ではNGの日に配分されています。</p>
+            <p><strong>参考：</strong>本人の提出では入れる日ですが、名簿管理に登録された条件ではNGの日に配分されています。</p>
             <ul>
                 @foreach (var s in against)
                 {
@@ -115,17 +115,24 @@ else
             <div class="table-scroll">
                 <table class="confirm-table allocation-table">
                     <thead>
-                        <tr><th>日付</th><th>昼</th><th>準夜</th><th>深夜</th></tr>
+                        <tr><th>日付</th>@foreach (var shift in Shifts.TableOrder) { <th>@Shifts.Label(shift)</th> }</tr>
                     </thead>
                     <tbody>
                         @foreach (var d in result.Days)
                         {
                             <tr class="@DayClass(d)">
                                 <td class="nowrap" title="@d.Holiday">@DateText.FormatMonthDay(d.Date)</td>
-                                @for (var i = 0; i < d.Staff.Length; i++)
+                                @* 列は深夜・昼・準夜の順（Shifts.TableOrder） *@
+                                @foreach (var i in Shifts.TableOrder.Select(s => (int)s))
                                 {
                                     var bad = badDuties.GetValueOrDefault((d.Date, i));
-                                    <td class="nowrap @(bad != null ? "mismatch" : null)" title="@bad">@d.Staff[i]</td>
+                                    @if (string.IsNullOrEmpty(d.Staff[i]) && !Shifts.IsServed(d.Date, (ShiftType)i, result.Start, result.End))
+                                    {
+                                        @* 初日の深夜と、最終日の昼・準夜は配分しない *@
+                                        <td class="nowrap muted" title="運転期間外">－</td>
+                                        continue;
+                                    }
+                                    <td class="nowrap @(bad != null ? "mismatch" : null)" title="@(bad ?? (result.Display(d.Staff[i]) != d.Staff[i] ? d.Staff[i] : null))">@result.Display(d.Staff[i])</td>
                                 }
                             </tr>
                         }
@@ -142,7 +149,7 @@ else
                 <table class="confirm-table allocation-table allocation-summary">
                     <thead>
                         <tr>
-                            <th>担当者</th><th>昼@(suffix)</th><th>準夜@(suffix)</th><th>深夜@(suffix)</th><th>合計@(suffix)</th><th>休日@(suffix)</th>
+                            <th>担当者</th>@foreach (var shift in Shifts.TableOrder) { <th>@Shifts.Label(shift)@(suffix)</th> }<th>合計@(suffix)</th><th>休日@(suffix)</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -150,7 +157,7 @@ else
                         {
                             <tr>
                                 <td class="nowrap" title="入れるシフト：@(s.Shifts)@(s.Limit.Length > 0 ? $"／上限：{s.Limit}" : "")">@s.Name@(s.Assumed ? "＊" : "")</td>
-                                @for (var i = 0; i < s.Counts.Length; i++)
+                                @foreach (var i in Shifts.TableOrder.Select(t => (int)t))
                                 {
                                     <td class="num @(s.IsBlocked(i) ? "blocked" : null)" title="@(s.IsBlocked(i) ? "入れないシフト" : null)">@Count(s.Counts[i], s.PastCounts[i])</td>
                                 }
@@ -161,6 +168,28 @@ else
                     </tbody>
                 </table>
             </div>
+            @* 前回・前々回に当番が無い期を、ほかの人の平均とみなして配分した人（名前に ＊） *@
+            @if (result.Staff.Any(s => s.Assumed))
+            {
+                <div class="assumed-note">
+                    <p>＊ 前回・前々回に当番が無い期がある人です。今回に当番が集中しないよう、その期のほかの人の平均回数に入ったとみなして配分しました。</p>
+                    @if (result.Staff.All(s => !s.Assumed || s.AssumedText != null))
+                    {
+                        <p>（累計）は実際に入った回数だけで、次のみなした回数は含みません。</p>
+                        <ul>
+                            @foreach (var s in result.Staff.Where(s => s.Assumed))
+                            {
+                                <li>@s.Name： @s.AssumedText</li>
+                            }
+                        </ul>
+                    }
+                    else
+                    {
+                        @* みなした回数を分けて記録する前に保存した結果 *@
+                        <p>この結果の＊の人の（累計）には、みなした回数が含まれています。再配分すると、実際に入った回数だけになります。</p>
+                    }
+                </div>
+            }
         </section>
     </div>
 

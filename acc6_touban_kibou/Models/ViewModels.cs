@@ -18,14 +18,15 @@ public class ShiftFormViewModel
     public bool IsExcluded { get; init; }
     // 毎週決まって入れない曜日とシフト（登録がなければ空）
     public WeekdayNg WeekdayNg { get; init; } = new();
-    // 提出したあとに条件が変わったので、提出した内容に条件の日のグレーを足して開いているか
-    public bool WeekdayNgAdded { get; init; }
+
     // 提出したあとに管理者が加えた・外した担当シフト（記号）。提出した内容に反映して開いている
     public List<string> AddedShifts { get; init; } = new();
     public List<string> RemovedShifts { get; init; } = new();
-    // 本人の詳細設定（回数の上限と曜日別の NG）。DB から読めなかったときは null。CanSaveShiftMax は、シフト別の上限を保存する列が DB にあるか
+    // 本人の詳細設定（回数の上限と曜日別の NG）。DB から読めなかったときは null。表示するだけで、本人は変えられない
     public StaffDetail? Detail { get; init; }
-    public bool CanSaveShiftMax { get; init; }
+    // 個人条件に「休日なし」があるか（「休日あり」「休日なし」と表示するだけ）
+    public bool NoHoliday { get; init; }
+
     public required List<CalendarMonth> Months { get; init; }
     // 管理者ページの「シフト希望を提出」から開いたとき true（管理者ページへ戻るリンクを出す）
     public bool FromAdmin { get; init; }

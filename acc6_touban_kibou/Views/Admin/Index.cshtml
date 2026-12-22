@@ -6,11 +6,11 @@
 }
 
 @* 「シフト希望を提出」は、ほかのページの「管理者ページへ戻る」と同じく、タイトル行の右端に置く。
-   「データベース管理」はその左に同じ大きさで並べる（パトロールシフトの画面へは、提出状況の「追加」「編集」から行く） *@
+   「名簿管理」はその左に同じ大きさで並べる（パトロールシフトの画面へは、提出状況の「追加」「編集」から行く） *@
 <div class="page-title-row">
     <h1>管理者ページ</h1>
     <div class="title-actions">
-        <a class="btn btn-confirm btn-shift-request" asp-controller="Admin" asp-action="Staff"><partial name="_Icon" model="@("database")" />データベース管理</a>
+        <a class="btn btn-confirm btn-shift-request" asp-controller="Admin" asp-action="Staff"><partial name="_Icon" model="@("database")" />名簿管理</a>
         <form asp-controller="Admin" asp-action="ShiftForm" method="post">
             <button type="submit" class="btn btn-confirm btn-shift-request"><partial name="_Icon" model="@("calendar")" />シフト希望を提出</button>
         </form>
@@ -64,7 +64,7 @@
         }
     </p>
     <form id="period-form" asp-controller="Admin" asp-action="SavePeriod" method="post" class="period-form">
-        @* 左に見出し、右に入力欄の 3 行（運転期・提出締切・受付期間） *@
+        @* 左に見出し、右に入力欄の 3 行（運転期・提出締切・運転期間） *@
         <div class="period-grid">
             @* 運転期（年＋期Ⅰ～Ⅲ）。toubanYYYY-N の YYYY と N にあたり、提出データはこの期で区別して保存する *@
             <label class="period-label" for="periodYear">運転期</label>
@@ -94,7 +94,7 @@
                        value="@(Model.Settings.Deadline is DateTime t ? t.ToString("HH:mm") : "")" />
             </div>
 
-            <label class="period-label" for="start">受付期間</label>
+            <label class="period-label" for="start">運転期間</label>
             <div class="period-controls">
                 <input type="date" id="start" name="start" class="text-input" required aria-label="開始日"
                        value="@(Model.Settings.PeriodStart is DateOnly s ? DateText.Iso(s) : "")" />
@@ -211,7 +211,7 @@
     }
     else if (!Model.Settings.HasPeriod && !Model.IsHistory)
     {
-        <p class="muted">運転期と受付期間を設定すると、その期の提出状況が表示されます。</p>
+        <p class="muted">運転期と運転期間を設定すると、その期の提出状況が表示されます。</p>
     }
     else if (Model.Rows.Count == 0)
     {
@@ -308,7 +308,7 @@
         <tbody>
             <tr><td>運転期</td><td id="open-period"></td></tr>
             <tr><td>提出締切</td><td id="open-deadline"></td></tr>
-            <tr><td>受付期間</td><td id="open-range"></td></tr>
+            <tr><td>運転期間</td><td id="open-range"></td></tr>
         </tbody>
     </table>
     <div class="actions actions-between">

@@ -41,6 +41,16 @@ namespace acc6_touban_kibou.Allocation
 
         public static int CountOf(ShiftFlags flags) => All.Count(s => flags.HasFlag(Flag(s)));
 
+        /// <summary>
+        /// その日のそのシフトを配分するか。深夜はその日の朝（0 時～）の勤務で、運転期間は初日の昼から最終日の深夜（前日の夜から続く勤務）までなので、
+        /// 初日の深夜と、最終日の昼・準夜は配分しない（2026-12-22 に変更）。
+        /// </summary>
+        public static bool IsServed(DateOnly date, ShiftType shift, DateOnly start, DateOnly end) =>
+            !(date == start && shift == ShiftType.Night) && !(date == end && shift != ShiftType.Night);
+
+        /// <summary>表と結果 CSV の列の並び（深夜はその日の朝の勤務なので、時間の順に深夜・昼・準夜）。カレンダーは昼・準夜・深夜のまま。</summary>
+        public static readonly ShiftType[] TableOrder = { ShiftType.Night, ShiftType.Day, ShiftType.Evening };
+
         /// <summary>例: 昼・準夜・夜 / 昼のみ</summary>
         public static string Describe(ShiftFlags flags)
         {
@@ -49,7 +59,7 @@ namespace acc6_touban_kibou.Allocation
         }
 
         /// <summary>
-        /// シフト別の期全体の上限「A1,C2」（期全体で昼は1回まで、夜は2回まで）を、昼・準夜・夜の順の配列にする。空なら null。
+        /// シフト別の月あたりの上限「A1,C2」（毎月、昼は1回まで、深夜は2回まで）を、昼・準夜・夜の順の配列にする。空なら null。
         /// 書き方が違うもの、同じシフトが2回あるもの、1より小さい回数は false。
         /// </summary>
         public static bool TryParseLimits(string text, out int?[]? limits)

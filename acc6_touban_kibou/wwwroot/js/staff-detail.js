@@ -1,5 +1,5 @@
 // 詳細設定（週・月・シフト別の回数の上限と、曜日別の NG）の入力欄（_StaffDetailFields）。
-// データベース管理の編集モーダル（staff-edit.js）と、職員の画面の詳細設定（my-detail.js）で共通に使う。
+// 名簿管理の編集モーダル（staff-edit.js）で使う。
 window.staffDetail = (function () {
     const weekly = document.getElementById('staff-weekly');
     if (!weekly) return null;
@@ -14,7 +14,7 @@ window.staffDetail = (function () {
 
     // 確認画面での表示
     const limitText = value => value ? `${value} 回まで` : '上限なし';
-    // シフト別の期全体の上限：入力欄 → 「A1,C2」の形（DB の ShiftPeriodMax）、確認画面では「昼 1 回・深夜 2 回まで」
+    // シフト別の月あたりの上限：入力欄 → 「A1,C2」の形（DB の ShiftMonthlyMax）、確認画面では「昼 1 回・深夜 2 回まで」
     const shiftMaxValue = () => Object.entries(shiftMax).filter(([, el]) => el.value).map(([code, el]) => code + Number(el.value)).join(',');
     const shiftMaxText = value => value ? value.split(',').map(t => `${shiftNames[t[0]]} ${t.slice(1)} 回`).join('・') + 'まで' : '上限なし';
 
@@ -79,7 +79,7 @@ window.staffDetail = (function () {
         rows: values => [
             ['週の上限', limitText(values.weekly)],
             ['月の上限', limitText(values.monthly)],
-            ['シフト別の期全体の上限', shiftMaxText(values.shiftMax)],
+            ['シフト別の月あたりの上限', shiftMaxText(values.shiftMax)],
             ['曜日別', weekdayText(values.weekdayNg)]
         ]
     };

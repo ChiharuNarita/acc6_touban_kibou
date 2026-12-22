@@ -1,6 +1,6 @@
 @model StaffViewModel
 @{
-    ViewData["Title"] = "データベース管理";
+    ViewData["Title"] = "名簿管理";
     ViewData["User"] = Model.User;
     ViewData["LogoutController"] = "Admin";
     // 編集ボタンに持たせる値（列の並びは DB から取っているので、列名で位置を探す）
@@ -14,18 +14,23 @@
     {
         var items = (Cell(row, "PersonalCondition") ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList();
         items.AddRange(new StaffDetail(int.TryParse(Cell(row, "WeeklyMax"), out var weekly) ? weekly : null,
-            int.TryParse(Cell(row, "MonthlyMax"), out var monthly) ? monthly : null, Cell(row, "ShiftPeriodMax"), Cell(row, "WeekdayNg")).Texts());
+            int.TryParse(Cell(row, "MonthlyMax"), out var monthly) ? monthly : null, Cell(row, "ShiftMonthlyMax"), Cell(row, "WeekdayNg")).Texts());
         if (Cell(row, "ExcludeReason") is { Length: > 0 } reason) items.Add($"免除理由：{reason}");
         return items;
     }
     // 1 列としては出さない列（「個人条件」の欄にまとめて出す）
-    var hiddenColumns = new[] { "StatusTimes", "WeeklyMax", "MonthlyMax", "ShiftPeriodMax", "WeekdayNg", "WeekdayNgTime", "DetailUserTime", "ExcludeReason" };
-    // シフト別の期全体の上限の列があるか（SQL を実行するまでは入力できない）
-    var hasShiftMax = Model.Table?.Columns.Contains("ShiftPeriodMax") == true;
+    var hiddenColumns = new[] { "StatusTimes", "WeeklyMax", "MonthlyMax", "ShiftMonthlyMax", "WeekdayNg", "WeekdayNgTime", "DetailUserTime", "ExcludeReason" };
+    // シフト別の月あたりの上限の列があるか（SQL を実行するまでは入力できない）
+    var hasShiftMax = Model.Table?.Columns.Contains("ShiftMonthlyMax") == true;
+    // 表示名の列（DisplayName）があるか（SQL を実行するまでは入力欄を出さない）
+    var hasDisplayName = Model.Table?.Columns.Contains("DisplayName") == true;
+    // 中央揃えにする列（ID・表示名・権限）
+    var CenterColumns = new[] { "ID", "DisplayName", "Role" };
     // 表の見出し（DB の列名 → 日本語。ここにない列は DB の列名のまま出す）
     string Header(string column) => column switch
     {
         "Name" => "氏名",
+        "DisplayName" => "表示名",
         "Mail" => "メールアドレス",
         "Status" => "担当シフト",
         "Role" => "権限",
@@ -35,7 +40,7 @@
 }
 
 <div class="page-title-row">
-    <h1>データベース管理</h1>
+    <h1>名簿管理</h1>
     @* 「新規登録」は「管理者ページへ戻る」の左隣 *@
     <div class="title-actions">
         @if (Model.Table != null)
@@ -66,7 +71,7 @@
                 <tr>
                     @foreach (var c in table.Columns.Except(hiddenColumns))
                     {
-                        <th class="nowrap">@Header(c)</th>
+                        <th class="nowrap @(CenterColumns.Contains(c) ? "center-col" : null)">@Header(c)</th>
                     }
                     <th class="nowrap">編集</th>
                     <th class="nowrap">パスワード</th>
@@ -97,7 +102,7 @@
                                 </td>
                                 continue;
                             }
-                            <td class="nowrap">
+                            <td class="nowrap @(CenterColumns.Contains(table.Columns[i]) ? "center-col" : null)">
                                 @* NULL は空欄にする。Role の Admin は「管理者」、Status の記号は名前（A, B, C → 昼・準夜・深夜）で表示する（DB の値はそのまま） *@
                                 @(i == roleIndex && row[i] == UserDirectory.AdminRole ? "管理者"
                                     : i == statusIndex && !string.IsNullOrWhiteSpace(row[i]) ? ShiftCodes.Text(ShiftCodes.Parse(row[i]))
@@ -106,9 +111,9 @@
                         }
                         <td class="nowrap edit-col">
                             <button type="button" class="btn btn-primary btn-small staff-edit"
-                                    data-id="@Cell(row, "ID")" data-name="@Cell(row, "Name")" data-mail="@Cell(row, "Mail")"
+                                    data-id="@Cell(row, "ID")" data-name="@Cell(row, "Name")" data-display-name="@Cell(row, "DisplayName")" data-mail="@Cell(row, "Mail")"
                                     data-status="@Cell(row, "Status")" data-role="@Cell(row, "Role")" data-condition="@Cell(row, "PersonalCondition")"
-                                    data-weekly="@Cell(row, "WeeklyMax")" data-monthly="@Cell(row, "MonthlyMax")" data-shift-max="@Cell(row, "ShiftPeriodMax")" data-weekday-ng="@Cell(row, "WeekdayNg")" data-reason="@Cell(row, "ExcludeReason")"
+                                    data-weekly="@Cell(row, "WeeklyMax")" data-monthly="@Cell(row, "MonthlyMax")" data-shift-max="@Cell(row, "ShiftMonthlyMax")" data-weekday-ng="@Cell(row, "WeekdayNg")" data-reason="@Cell(row, "ExcludeReason")"
                                     data-exclude="@(excluded ? "true" : "false")">編集</button>
                         </td>
                         @* 一番右：パスワードを管理者が決めた初期パスワードに戻す（staff-pw-reset.js がモーダルを開く） *@
@@ -147,6 +152,13 @@
                     <input id="staff-name" name="name" class="text-input" maxlength="255" required autocomplete="off" />
                     <p id="staff-name-note" class="field-note" hidden>姓と名の間にスペースを入れてください</p>
                 </div>
+
+                @* DB の DisplayName。任意（空欄は NULL）。列があるときだけ出す *@
+                @if (hasDisplayName)
+                {
+                    <label class="field-label" for="staff-display-name">表示名</label>
+                    <input id="staff-display-name" name="displayName" class="text-input" maxlength="255" autocomplete="off" placeholder="任意" />
+                }
 
                 <label class="field-label" for="staff-mail">メールアドレス</label>
                 <input id="staff-mail" name="mail" type="email" class="text-input" maxlength="255" required autocomplete="off" />

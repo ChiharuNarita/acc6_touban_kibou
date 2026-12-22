@@ -30,7 +30,7 @@ namespace acc6_touban_kibou.Allocation
     ///                   記号の付かない日付は昼・準夜・夜すべて不可。空欄か「なし」なら入れない日なし。
     ///     どちらも記号の代わりに 昼・準夜・夜 と名前で書いてもよい。
     ///     WeeklyMax・MonthlyMax … 週（日曜〜土曜）・月（暦の月）に入れてよい回数の上限。空欄は上限なし。
-    ///     ShiftPeriodMax … シフト別の期全体の上限。"A1,C2" は期全体で昼が1回まで、夜が2回まで。空欄は上限なし。
+    ///     ShiftMonthlyMax … シフト別の月（暦の月）あたりの上限。"A1,C2" は毎月、昼が1回まで、深夜が2回まで。空欄は上限なし。
     ///                   列が無い古い CSV も読める（上限なしとして扱う）。
     /// 必須の列（Name・Pattern・Unavailable）が無い、列数が見出しと合わないなど、形式が違う場合はエラーにする。
     /// </summary>
@@ -64,7 +64,7 @@ namespace acc6_touban_kibou.Allocation
             int unavailableCol = header.IndexOf("Unavailable");
             int weeklyCol = header.IndexOf("WeeklyMax");
             int monthlyCol = header.IndexOf("MonthlyMax");
-            int shiftMaxCol = header.IndexOf("ShiftPeriodMax");
+            int shiftMaxCol = header.IndexOf("ShiftMonthlyMax");
 
             var result = new List<StaffCsvRow>();
             var errors = new List<string>();
@@ -114,7 +114,7 @@ namespace acc6_touban_kibou.Allocation
 
                 var shiftMaxText = shiftMaxCol < 0 ? "" : row[shiftMaxCol].Trim();
                 if (!Shifts.TryParseLimits(shiftMaxText, out var shiftMax))
-                    errors.Add($"{lineNo}行目「{name}」: ShiftPeriodMax「{shiftMaxText}」は使えません（例: A1,C2。期全体で昼は1回、夜は2回まで）。");
+                    errors.Add($"{lineNo}行目「{name}」: ShiftMonthlyMax「{shiftMaxText}」は使えません（例: A1,C2。毎月、昼は1回、深夜は2回まで）。");
 
                 var member = new StaffMember
                 {
@@ -122,7 +122,7 @@ namespace acc6_touban_kibou.Allocation
                     Shifts = shifts,
                     WeeklyMax = ReadLimit(weeklyCol, "WeeklyMax"),
                     MonthlyMax = ReadLimit(monthlyCol, "MonthlyMax"),
-                    ShiftPeriodMax = shiftMax,
+                    ShiftMonthlyMax = shiftMax,
                 };
                 foreach (var raw in unavailable.Split(','))
                 {

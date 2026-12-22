@@ -85,59 +85,44 @@ else
         </p>
     }
 
-    @* 本人の詳細設定（回数の上限と、毎週決まって入れない曜日）。管理者がデータベース管理で登録するものと同じで、締切までは本人も変えられる *@
-    @if (Model.Detail is StaffDetail detail)
-    {
-        var detailTexts = detail.Texts();
-        <div class="my-detail">
-            <span class="my-detail-title">詳細設定：</span>
-            <span>@(detailTexts.Count == 0 ? "なし" : string.Join("、", detailTexts))</span>
-            @if (!closed)
-            {
-                <button type="button" id="my-detail-open" class="btn btn-small btn-primary">編集</button>
-            }
+    @* 本人の登録（名簿管理で管理者が登録したもの）を表示するだけで、本人は変えられない。
+       詳細設定（回数の上限と、毎週決まって入れない曜日）・入れるシフト（担当シフト。「昼、準夜、深夜」のように並べる）・休日あり／休日なし（個人条件） *@
+    <div class="my-detail">
+        @if (Model.Detail is StaffDetail detail)
+        {
+            var detailTexts = detail.Texts();
+            <div class="my-detail-row">
+                <span class="my-detail-title">詳細設定：</span>
+                <span>@(detailTexts.Count == 0 ? "なし" : string.Join("、", detailTexts))</span>
+            </div>
+        }
+        <div class="my-detail-row">
+            <span class="my-detail-title">入れるシフト：</span>
+            <span>@(Model.Draft.Shifts.Count == 0 ? "なし" : string.Join("、", ShiftCodes.Normalize(Model.Draft.Shifts).Select(ShiftCodes.Name)))</span>
+            <span class="my-detail-holiday">@(Model.NoHoliday ? "休日なし" : "休日あり")</span>
         </div>
-    }
+        <p class="muted my-detail-note">個人の詳細設定を変更したい場合は管理者(北野)までご連絡ください</p>
+    </div>
 
     @if (Model.Months.Count > 0)
     {
     @* 締切後は表示だけ：id を変えて shift-form.js を付けず、ボタンとラジオは押せなくし、確認ボタンも出さない *@
     <form id="@(closed ? "shift-view" : "shift-form")" class="@(closed ? "is-readonly" : null)" asp-controller="Form" asp-action="Confirm" method="post">
-        @{
-            // 「休日なし」のチェック：受付期間に休日（土日祝）があり、入れるシフトの休日がすべてグレーなら入れておく（平日も全部グレーなら入れない）
-            // （まだ提出していない人は、個人条件の「休日なし」に合わせて休日をグレーにしてある）
-            var holidays = new List<DateOnly>();
-            var weekdays = new List<DateOnly>();
-            for (var d = Model.Settings.PeriodStart!.Value; d <= Model.Settings.PeriodEnd!.Value; d = d.AddDays(1))
-                (DateText.IsHoliday(d) ? holidays : weekdays).Add(d);
-            var noHoliday = holidays.Count > 0 && Model.Draft.Shifts.All(c => holidays.All(h => Model.Draft.IsOff(c, h)))
-                && Model.Draft.Shifts.Any(c => weekdays.Any(w => !Model.Draft.IsOff(c, w)));
+        @* 入れるシフト（名簿の担当シフト）は上に表示するだけ。送信は hidden の値で、サーバーも担当シフトを使う *@
+        @if (!closed)
+        {
+            foreach (var code in ShiftCodes.All.Where(Model.Draft.Has))
+            {
+                <input type="hidden" name="shifts" value="@code" />
+            }
         }
-        @* 「入れるシフト」の右に「休日なし」。「休日なし」は入力の補助で、休日をまとめてグレーにする（外すと休日を元に戻す）。
-           保存はせず、送るのはカレンダーのボタンの状態だけ *@
-        <div class="pattern-row">
-            <fieldset class="pattern">
-                <legend>入れるシフト：</legend>
-                @* 昼（A）・準夜（B）・深夜（C）を個別にチェックする。最初は前回の提出、まだなら Staff の担当シフト。決まらないときは全部にチェック *@
-                @foreach (var code in ShiftCodes.All)
-                {
-                    <label class="radio">
-                        <input type="checkbox" name="shifts" value="@code" checked="@Model.Draft.Has(code)" disabled="@closed" />
-                        @ShiftCodes.Name(code)
-                    </label>
-                }
-            </fieldset>
-            <label class="radio no-holiday">
-                <input type="checkbox" id="no-holiday" checked="@noHoliday" disabled="@closed" />
-                休日なし<span class="muted no-holiday-note">（土日祝をグレーにする）</span>
-            </label>
-        </div>
-        <p id="shifts-error" class="field-error" hidden>入れるシフトを 1 つ以上選んでください。</p>
+        <p id="shifts-error" class="field-error" hidden>入れるシフトが登録されていません。管理者(北野)までご連絡ください。</p>
 
         @if (!closed)
         {
             <p class="help">運転当番に入れる日を全てON(ボタンが青の状態)にしてください。入れない日はグレーアウトしてください。</p>
         }
+
 
         @if (!closed && !Model.WeekdayNg.IsEmpty)
         {
@@ -147,10 +132,7 @@ else
                 {
                     @:（最初からグレーにしてあります。入れる日はボタンを押して戻せます）
                 }
-                else if (Model.WeekdayNgAdded)
-                {
-                    @:（提出後に条件が変わったため、該当する日をグレーにしてあります。まだ提出内容には反映されていません。確認して再提出してください）
-                }
+
             </p>
         }
 
@@ -159,14 +141,6 @@ else
             <section class="month">
                 <div class="month-title">
                     <h2>@(month.Year)年@(month.Month)月</h2>
-                    @* 最初の月の右上に、全部の月のボタンをまとめて戻す / グレーにするボタンを置く *@
-                    @if (!closed && month == Model.Months[0])
-                    {
-                        <div class="calendar-tools-buttons">
-                            <button type="button" class="btn btn-small btn-primary" id="all-on">全日程ON</button>
-                            <button type="button" class="btn btn-small btn-stop" id="all-off">全日程OFF</button>
-                        </div>
-                    }
                 </div>
                 <table class="calendar">
                     <thead>
@@ -198,8 +172,8 @@ else
                                                 @foreach (var code in ShiftCodes.All)
                                                 {
                                                     var off = !Model.Draft.Has(code) || Model.Draft.IsOff(code, date.Value);
-                                                    @* 入れるシフトに選んでいないシフトのボタンも出し、全部グレーにしておく *@
-                                                    <button type="button" class="shift-btn @(off ? "is-off" : "")" data-date="@iso" data-shift="@code" disabled="@closed"
+                                                    @* 入れるシフト（担当シフト）でないシフトのボタンも出し、全部グレーで押せなくしておく *@
+                                                    <button type="button" class="shift-btn @(off ? "is-off" : "")" data-date="@iso" data-shift="@code" disabled="@(closed || !Model.Draft.Has(code))"
                                                             data-holiday="@(DateText.IsHoliday(date.Value) ? "true" : "false")" data-weekday-ng="@(Model.WeekdayNg.IsNg(date.Value, code) ? "true" : "false")"
                                                             aria-pressed="@(off ? "true" : "false")" aria-label="@DateText.FormatShort(date.Value) @ShiftCodes.Name(code)">@ShiftCodes.Name(code)</button>
                                                 }
@@ -224,30 +198,8 @@ else
     </form>
     }
 
-    @if (!closed && Model.Detail is StaffDetail current)
-    {
-        @* 詳細設定の編集。カレンダーに入力中の内容は、my-detail.js が一緒に送る *@
-        <dialog id="my-detail-dialog" class="staff-dialog my-detail-dialog" aria-labelledby="my-detail-title">
-            <form id="my-detail-form" asp-controller="Form" asp-action="SaveDetail" method="post" novalidate
-                  data-weekly="@current.WeeklyMax" data-monthly="@current.MonthlyMax" data-shift-max="@current.ShiftPeriodMax" data-weekday-ng="@current.WeekdayNg">
-                <h2 id="my-detail-title">詳細設定</h2>
-                <p class="muted">あなたのシフトの回数の上限と、毎週決まって入れない曜日を登録できます。管理者にも同じ内容が表示され、次の期にも引き継がれます。</p>
-                <div class="staff-detail">
-                    <partial name="_StaffDetailFields" model="@(new StaffDetailFieldsModel(Model.CanSaveShiftMax, IsAdmin: false))" />
-                </div>
-                <div id="my-detail-calendar"></div>
-                <p id="my-detail-error" class="field-error" role="alert" hidden></p>
-                <div class="actions actions-end">
-                    <button type="button" class="btn btn-fixed" data-action="cancel">キャンセル</button>
-                    <button type="submit" class="btn btn-primary btn-fixed">保存</button>
-                </div>
-            </form>
-        </dialog>
-    }
 }
 
 @section Scripts {
     <script src="~/js/shift-form.js" asp-append-version="true"></script>
-    <script src="~/js/staff-detail.js" asp-append-version="true"></script>
-    <script src="~/js/my-detail.js" asp-append-version="true"></script>
 }

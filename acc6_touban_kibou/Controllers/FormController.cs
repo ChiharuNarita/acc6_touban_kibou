@@ -80,15 +80,30 @@ public class FormController : Controller
         // 提出より後に管理者が担当シフトを変えていたら、提出した内容に反映して開く（再提出したあとは本人の内容を優先する）
         var addedShifts = new List<string>();
         var removedShifts = new List<string>();
-        if (fromPrevious && !isClosed)
+        if (draft != null && !isClosed && settings.HasPeriod)
         {
             try
             {
-                if (await _staff.GetStatusChangesByEmailAsync(email) is var (changes, condition))
+                StaffCondition? condition = null;
+                if (fromPrevious && await _staff.GetStatusChangesByEmailAsync(email) is var (changes, staffCondition))
                 {
-                    draft!.Shifts = draft.Shifts.ToList();
+                    condition = staffCondition;
+                    draft.Shifts = draft.Shifts.ToList();
                     (addedShifts, removedShifts) = changes.ApplyTo(draft.Shifts, draft.Unavailable, previous!.UpdateTime, condition,
                         settings.PeriodStart!.Value, settings.PeriodEnd!.Value);
+                }
+                // 入れるシフトは本人が変えられないので、名簿の担当シフトにそろえる（担当シフトが未設定なら今のまま）
+                var status = ShiftCodes.Parse(await _staff.GetStatusByEmailAsync(email));
+                if (status.Count > 0)
+                {
+                    draft.Shifts = draft.Shifts.ToList();
+                    var (added, removed) = StatusChanges.AlignTo(status, draft.Shifts, draft.Unavailable, condition,
+                        settings.PeriodStart!.Value, settings.PeriodEnd!.Value);
+                    if (fromPrevious)
+                    {
+                        addedShifts = ShiftCodes.Normalize(addedShifts.Union(added));
+                        removedShifts = ShiftCodes.Normalize(removedShifts.Union(removed));
+                    }
                 }
             }
             catch (MySqlException ex)
@@ -98,20 +113,14 @@ public class FormController : Controller
         }
 
         // 毎週決まって入れない曜日とシフト（Staff の詳細設定の曜日別）。まだ提出していない人は、その日を最初からグレーにする。
-        // 提出済みの人は、提出より後に条件が変わったときだけ、提出した内容にその日のグレーを足す（再提出したあとは本人の内容を優先する）
+        // 提出済みの人は、管理者が条件を変えたのが提出の前でも後でも、本人の提出を優先する（グレーを足さない）
         var weekdayNg = new WeekdayNg();
-        var weekdayNgAdded = false;
         if (settings.IsAccepting && !isClosed)
         {
             try
             {
-                var (text, changedAt) = await _staff.GetWeekdayNgByEmailAsync(email);
+                var (text, _) = await _staff.GetWeekdayNgByEmailAsync(email);
                 weekdayNg = WeekdayNg.Parse(text);
-                if (fromPrevious && !weekdayNg.IsEmpty && changedAt > previous!.UpdateTime)
-                {
-                    weekdayNg.AddTo(draft!.Unavailable, draft.Shifts, settings.PeriodStart!.Value, settings.PeriodEnd!.Value);
-                    weekdayNgAdded = true;
-                }
             }
             catch (MySqlException ex)
             {
@@ -119,14 +128,17 @@ public class FormController : Controller
             }
         }
 
-        // 本人の詳細設定（締切までは、この画面で本人が編集できる）
+        // 本人の詳細設定（管理者が名簿管理で登録したもの。この画面では表示するだけ）
+        // 個人条件の「休日なし」も表示する（休日あり／休日なし。本人は変えられない）
+        // 「休日なし」も、提出済みの人には足さない（管理者が付けたのが提出の前でも後でも、本人の提出を優先する）
         StaffDetail? detail = null;
-        var canSaveShiftMax = false;
+        var noHoliday = false;
         if (settings.IsAccepting)
         {
             try
             {
-                (detail, canSaveShiftMax) = await _staff.GetDetailByEmailAsync(email);
+                (detail, _) = await _staff.GetDetailByEmailAsync(email);
+                noHoliday = (await _staff.GetConditionByEmailAsync(email))?.Contains("休日なし") == true;
             }
             catch (MySqlException ex)
             {
@@ -140,15 +152,13 @@ public class FormController : Controller
         if (draft == null)
         {
             var shifts = new List<string>();
-            var noHoliday = false;
             try
             {
                 shifts = ShiftCodes.Parse(await _staff.GetStatusByEmailAsync(email));
-                noHoliday = (await _staff.GetConditionByEmailAsync(email))?.Contains("休日なし") == true;
             }
             catch (MySqlException ex)
             {
-                _logger.LogError(ex, "担当シフト・個人条件を運転当番 DB から読めませんでした（{ErrorCode}）", ex.ErrorCode);
+                _logger.LogError(ex, "担当シフトを運転当番 DB から読めませんでした（{ErrorCode}）", ex.ErrorCode);
             }
             if (shifts.Count == 0) shifts = ShiftCodes.All.ToList();
             draft = new ShiftRequest { Email = email, Shifts = shifts };
@@ -167,11 +177,10 @@ public class FormController : Controller
             Settings = settings,
             Draft = draft,
             WeekdayNg = weekdayNg,
-            WeekdayNgAdded = weekdayNgAdded,
             AddedShifts = addedShifts,
             RemovedShifts = removedShifts,
             Detail = detail,
-            CanSaveShiftMax = canSaveShiftMax,
+            NoHoliday = noHoliday,
             IsExcluded = isExcluded,
             // 締切後は、提出済みの人にだけカレンダー（表示のみ）を出す
             Months = settings.IsAccepting && (!isClosed || previous != null)
@@ -186,7 +195,7 @@ public class FormController : Controller
 
     [HttpPost]
     [ValidateAntiForgeryToken]
-    public IActionResult Confirm(List<string>? shifts, List<string>? unavailableA, List<string>? unavailableB, List<string>? unavailableC)
+    public async Task<IActionResult> Confirm(List<string>? shifts, List<string>? unavailableA, List<string>? unavailableB, List<string>? unavailableC)
     {
         var email = CurrentEmail;
         if (email == null) return RedirectToAction("Index", "Home");
@@ -195,12 +204,22 @@ public class FormController : Controller
         if (!settings.IsAccepting) return RedirectToAction(nameof(Index));
         if (IsClosed(settings)) return ClosedRedirect();
 
-        var draft = ReadCalendar(email, settings, shifts, unavailableA, unavailableB, unavailableC);
+        // 入れるシフトは本人が変えられないので、画面から送られた値ではなく名簿の担当シフトを使う（担当シフトが未設定・DB に届かないときだけ、送られた値）
+        var status = new List<string>();
+        try
+        {
+            status = ShiftCodes.Parse(await _staff.GetStatusByEmailAsync(email));
+        }
+        catch (MySqlException ex)
+        {
+            _logger.LogError(ex, "担当シフトを運転当番 DB から読めませんでした（{ErrorCode}）", ex.ErrorCode);
+        }
+        var draft = ReadCalendar(email, settings, status.Count > 0 ? status : shifts, unavailableA, unavailableB, unavailableC);
         SaveDraft(draft);
 
         if (draft.Shifts.Count == 0)
         {
-            TempData.SetToast("入れるシフトを 1 つ以上選んでください。", isError: true);
+            TempData.SetToast("入れるシフトが登録されていません。管理者(北野)までご連絡ください。", isError: true);
             return RedirectToAction(nameof(Index));
         }
         return RedirectToAction(nameof(Confirm));
@@ -220,60 +239,6 @@ public class FormController : Controller
             // 入れるシフトに選んでいないシフトの日は使わない
             Unavailable = selected.ToDictionary(c => c, c => ParseDates(posted[c], settings))
         };
-    }
-
-    /// <summary>
-    /// 職員が自分の詳細設定（回数の上限と曜日別の NG）を保存する。書き換えるのは、ログイン中のメールアドレスの行だけ（だれの設定かは画面から受け取らない）。
-    /// 管理者のデータベース管理と同じ列に書くので、管理者の画面と配分にもそのまま反映される。提出と同じく、募集中で締切前のときだけ保存できる。
-    /// カレンダーに入力中だった内容も一緒に受け取り、下書きにして画面に戻す。曜日別の NG が変わったら、その日のグレーを足しておく。
-    /// </summary>
-    [HttpPost]
-    [ValidateAntiForgeryToken]
-    public async Task<IActionResult> SaveDetail(string? weeklyMax, string? monthlyMax, string? shiftMaxA, string? shiftMaxB, string? shiftMaxC, string? weekdayNg,
-        List<string>? shifts, List<string>? unavailableA, List<string>? unavailableB, List<string>? unavailableC)
-    {
-        var email = CurrentEmail;
-        if (email == null) return RedirectToAction("Index", "Home");
-
-        var settings = _store.GetSettings();
-        if (!settings.IsAccepting || IsClosed(settings))
-        {
-            TempData.SetToast("シフト希望の受付期間中ではないため、詳細設定は変更できません。", isError: true);
-            return RedirectToAction(nameof(Index));
-        }
-
-        var draft = ReadCalendar(email, settings, shifts, unavailableA, unavailableB, unavailableC);
-        var (detail, error) = StaffDetail.Read(weeklyMax, monthlyMax, shiftMaxA, shiftMaxB, shiftMaxC, weekdayNg);
-        var weekdayChanged = false;
-        if (error == null)
-        {
-            try
-            {
-                var (before, _) = await _staff.GetDetailByEmailAsync(email);
-                if (before == null || !await _staff.UpdateDetailByEmailAsync(email, detail)) error = "職員の登録が見つからないため、保存できませんでした。";
-                else weekdayChanged = before.WeekdayNg != detail.WeekdayNg && detail.WeekdayNg != null;
-            }
-            catch (MySqlException ex)
-            {
-                _logger.LogError(ex, "詳細設定を運転当番 DB に保存できませんでした（{ErrorCode}）", ex.ErrorCode);
-                error = "データベースに接続できないため、保存できませんでした。";
-            }
-        }
-
-        if (error == null && weekdayChanged)
-            WeekdayNg.Parse(detail.WeekdayNg).AddTo(draft.Unavailable, draft.Shifts, settings.PeriodStart!.Value, settings.PeriodEnd!.Value);
-        SaveDraft(draft);
-
-        if (error != null)
-        {
-            TempData.SetToast(error, isError: true);
-            return RedirectToAction(nameof(Index));
-        }
-        _logger.LogInformation("{Email} が自分の詳細設定を更新しました", email);
-        TempData.SetToast(weekdayChanged
-            ? "詳細設定を保存しました。曜日別のNGの日をカレンダーでグレーにしたので、確認して提出してください。"
-            : "詳細設定を保存しました。");
-        return RedirectToAction(nameof(Index));
     }
 
     [HttpGet]

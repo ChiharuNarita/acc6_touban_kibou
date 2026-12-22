@@ -173,13 +173,13 @@ public class AdminController : Controller
         // 提出した人（新しい順）のあとに、Staff にいてこの期にまだ提出していない人を ID 順に並べる。
         // Pattern は、提出した人は提出された希望（ShiftRequest.Pattern）、まだの人は Staff の担当シフト（Status）。
         // Staff の担当シフトと提出された希望が違っても提出の方を出し、Staff は書き換えない。
-        // Unavailable には、パトロールの日と、登録された「休日なし」・曜日別の NG の日も入れる（まだの人は両方、提出した人は提出より後に変わった曜日別の NG だけ）。
+        // Unavailable には、パトロールの日と、登録された「休日なし」・曜日別の NG の日も入れる（まだ提出していない人だけ。提出した人は、条件を変えたのが提出の前でも後でも本人の提出を優先して足さない）。
         // まだの人は、入れない日がなければ空欄、SubmitTime 以降も空欄。
         // 配分対象外（Staff.Exclude = 1）の人は、提出していても CSV に出さない
-        // WeeklyMax・MonthlyMax は Staff の「週何回まで」「月何回まで」、ShiftPeriodMax はシフト別の期全体の上限（例 A1,C2）。どれも配分で使い、上限なしは空欄
+        // WeeklyMax・MonthlyMax は Staff の「週何回まで」「月何回まで」、ShiftMonthlyMax はシフト別の月あたりの上限（例 A1,C2）。どれも配分で使い、上限なしは空欄
         var limits = staff.GroupBy(s => s.Name).ToDictionary(g => g.Key, g => (Weekly: g.First().WeeklyMax?.ToString(), Monthly: g.First().MonthlyMax?.ToString(), Shift: g.First().ShiftMax.Format()));
         var sb = new System.Text.StringBuilder();
-        sb.Append(Csv(new[] { "Period", "Name", "Mail", "Pattern", "Unavailable", "SubmitTime", "UpdateTime", "WeeklyMax", "MonthlyMax", "ShiftPeriodMax" })).Append("\r\n");
+        sb.Append(Csv(new[] { "Period", "Name", "Mail", "Pattern", "Unavailable", "SubmitTime", "UpdateTime", "WeeklyMax", "MonthlyMax", "ShiftMonthlyMax" })).Append("\r\n");
         var period = ShiftRequestStore.PeriodCode(year, no);
         foreach (var r in RequestRow.BuildForAllocation(requests, patrols, staff, range))
         {
@@ -211,7 +211,7 @@ public class AdminController : Controller
 
         var settings = _store.GetSettings();
         if (!settings.HasPeriod)
-            return BadRequest(new { message = "運転期と受付期間を保存してから配分してください。" });
+            return BadRequest(new { message = "運転期と運転期間を保存してから配分してください。" });
         if (gapDays is not (>= 1 and <= 90))
             return BadRequest(new { message = "最小割当間隔は 1～90 日で入力してください。" });
         if (prev?.Length > MaxResultCsvBytes || prev2?.Length > MaxResultCsvBytes)
@@ -219,9 +219,13 @@ public class AdminController : Controller
 
         var (year, no) = (settings.PeriodYear!.Value, settings.PeriodNo!.Value);
         string csv;
+        Dictionary<string, string> displayNames;
         try
         {
             csv = await BuildRequestCsvAsync(settings, year, no);
+            // シフト表と結果 CSV は表示名で出す（配分の計算・照合は氏名のまま）
+            displayNames = (await _staff.GetMembersAsync()).Where(s => !string.IsNullOrWhiteSpace(s.DisplayName))
+                .GroupBy(s => s.Name).ToDictionary(g => g.Key, g => g.First().DisplayName!.Trim());
         }
         catch (MySqlException ex)
         {
@@ -230,7 +234,7 @@ public class AdminController : Controller
         }
 
         var id = _allocator.TryStart(new AllocationInput(year, no, settings.PeriodStart!.Value, settings.PeriodEnd!.Value, gapDays, csv,
-            await ReadResultFileAsync(prev), await ReadResultFileAsync(prev2), email));
+            await ReadResultFileAsync(prev), await ReadResultFileAsync(prev2), email, displayNames));
         if (id == null) return Conflict(new { message = "ほかの配分が動いています。終わってからもう一度お試しください。" });
         _logger.LogInformation("{Year}_{No} の配分を {Admin} が始めました", year, no, email);
         return Json(new { id });
@@ -375,12 +379,12 @@ public class AdminController : Controller
         }
         if (startDate == null || endDate == null)
         {
-            TempData.SetToast("受付期間の開始日と終了日を両方入力してください。", isError: true);
+            TempData.SetToast("運転期間の開始日と終了日を両方入力してください。", isError: true);
             return RedirectToAction(nameof(Index));
         }
         if (startDate > endDate)
         {
-            TempData.SetToast("受付期間の終了日は開始日以降にしてください。", isError: true);
+            TempData.SetToast("運転期間の終了日は開始日以降にしてください。", isError: true);
             return RedirectToAction(nameof(Index));
         }
 
@@ -409,7 +413,7 @@ public class AdminController : Controller
         var settings = _store.GetSettings();
         if (!settings.HasPeriod)
         {
-            TempData.SetToast("運転期と受付期間を保存してから、募集を開始してください。", isError: true);
+            TempData.SetToast("運転期と運転期間を保存してから、募集を開始してください。", isError: true);
             return RedirectToAction(nameof(Index));
         }
         settings.IsOpen = true;
@@ -507,7 +511,7 @@ public class AdminController : Controller
         if (email == null) return LoginExpired();
 
         if (DateText.ParseIso(date) is not DateOnly day || !_store.GetSettings().IsInPeriod(day))
-            return BadRequest(new { message = "受付期間が変わっています。ページを再読み込みしてください。" });
+            return BadRequest(new { message = "運転期間が変わっています。ページを再読み込みしてください。" });
         try
         {
             if (!(await _staff.GetMembersAsync()).Any(s => !s.Exclude && s.Name == name))
@@ -547,7 +551,7 @@ public class AdminController : Controller
         ? "パトロールシフトを保存する表（PatrolShift）がデータベースにありません。Database/create_PatrolShift.sql を実行してください。"
         : UntenToubanDb.ErrorMessage(ex);
 
-    // データベース管理：Staff テーブルの中身（Password 以外）を表で見る。編集（配分対象外の切り替えを含む）・新規登録・削除・パスワードリセットはここから
+    // 名簿管理：Staff テーブルの中身（Password 以外）を表で見る。編集（配分対象外の切り替えを含む）・新規登録・削除・パスワードリセットはここから
     public async Task<IActionResult> Staff()
     {
         var email = AdminEmail;
@@ -573,11 +577,11 @@ public class AdminController : Controller
         });
     }
 
-    // データベース管理の編集：モーダルの確認画面で「確定」を押したときに、Staff の 1 行を書き換える（配分対象外の切り替えもここ）
+    // 名簿管理の編集：モーダルの確認画面で「確定」を押したときに、Staff の 1 行を書き換える（配分対象外の切り替えもここ）
     [HttpPost]
     [ValidateAntiForgeryToken]
     // パスワードはここでは変えない（本人がログイン画面の「パスワード変更」で変える）
-    public async Task<IActionResult> UpdateStaff(uint id, string? name, string? mail, bool statusA, bool statusB, bool statusC, string? role,
+    public async Task<IActionResult> UpdateStaff(uint id, string? name, string? displayName, string? mail, bool statusA, bool statusB, bool statusC, string? role,
         bool conditionSenior, bool conditionNoHoliday, string? weeklyMax, string? monthlyMax, string? shiftMaxA, string? shiftMaxB, string? shiftMaxC, string? weekdayNg, bool exclude, string? excludeReason)
     {
         var adminEmail = AdminEmail;
@@ -586,6 +590,7 @@ public class AdminController : Controller
         var (newName, newMail, newStatus, newRole, error) = ReadStaffInput(name, mail, statusA, statusB, statusC, role);
         var (weekly, monthly, shiftMax, weekday, reason, detailError) = ReadStaffDetail(weeklyMax, monthlyMax, shiftMaxA, shiftMaxB, shiftMaxC, weekdayNg, exclude, excludeReason);
         error ??= detailError;
+        if (DisplayNameValue(displayName)?.Length > 255) error ??= "表示名は 255 文字までにしてください。";
         if (error != null)
         {
             TempData.SetToast(error, isError: true);
@@ -608,7 +613,7 @@ public class AdminController : Controller
                 return RedirectToAction(nameof(Staff));
             }
 
-            if (!await _staff.UpdateAsync(id, newName, newMail, newStatus, newRole, ConditionValue(conditionSenior, conditionNoHoliday),
+            if (!await _staff.UpdateAsync(id, newName, DisplayNameValue(displayName), newMail, newStatus, newRole, ConditionValue(conditionSenior, conditionNoHoliday),
                 weekly, monthly, shiftMax, weekday, exclude, reason))
             {
                 TempData.SetToast($"ID {id} の職員が見つかりませんでした。", isError: true);
@@ -634,10 +639,10 @@ public class AdminController : Controller
         return RedirectToAction(nameof(Staff));
     }
 
-    // データベース管理の新規登録：モーダルの確認画面で「確定」を押したときに、Staff に 1 行追加する（ID は通し番号の続き）
+    // 名簿管理の新規登録：モーダルの確認画面で「確定」を押したときに、Staff に 1 行追加する（ID は通し番号の続き）
     [HttpPost]
     [ValidateAntiForgeryToken]
-    public async Task<IActionResult> CreateStaff(string? name, string? mail, bool statusA, bool statusB, bool statusC, string? role,
+    public async Task<IActionResult> CreateStaff(string? name, string? displayName, string? mail, bool statusA, bool statusB, bool statusC, string? role,
         bool conditionSenior, bool conditionNoHoliday, string? weeklyMax, string? monthlyMax, string? shiftMaxA, string? shiftMaxB, string? shiftMaxC, string? weekdayNg, bool exclude, string? excludeReason,
         string? initialPassword, string? initialPasswordConfirm)
     {
@@ -647,6 +652,7 @@ public class AdminController : Controller
         var (newName, newMail, newStatus, newRole, error) = ReadStaffInput(name, mail, statusA, statusB, statusC, role);
         var (weekly, monthly, shiftMax, weekday, reason, detailError) = ReadStaffDetail(weeklyMax, monthlyMax, shiftMaxA, shiftMaxB, shiftMaxC, weekdayNg, exclude, excludeReason);
         error ??= detailError;
+        if (DisplayNameValue(displayName)?.Length > 255) error ??= "表示名は 255 文字までにしてください。";
         // 管理者・一般を問わず全員パスワードでログインするので、新規登録では必ず初期パスワードを決める
         error ??= InitialPasswordError(initialPassword, initialPasswordConfirm);
         if (error != null)
@@ -663,7 +669,7 @@ public class AdminController : Controller
                 TempData.SetToast("このメールアドレスは、ほかの職員がすでに使っています。", isError: true);
                 return RedirectToAction(nameof(Staff));
             }
-            newId = await _staff.InsertAsync(newName, newMail, newStatus, newRole, ConditionValue(conditionSenior, conditionNoHoliday),
+            newId = await _staff.InsertAsync(newName, DisplayNameValue(displayName), newMail, newStatus, newRole, ConditionValue(conditionSenior, conditionNoHoliday),
                 weekly, monthly, shiftMax, weekday, exclude, reason, PasswordHashing.Hash(initialPassword!));
         }
         catch (MySqlException ex)
@@ -678,7 +684,7 @@ public class AdminController : Controller
         return RedirectToAction(nameof(Staff));
     }
 
-    // データベース管理の削除：編集モーダルの「このユーザーを削除」→ 確認画面で「削除」を押したときに、Staff から 1 行削除する
+    // 名簿管理の削除：編集モーダルの「このユーザーを削除」→ 確認画面で「削除」を押したときに、Staff から 1 行削除する
     [HttpPost]
     [ValidateAntiForgeryToken]
     public async Task<IActionResult> DeleteStaff(uint id)
@@ -714,7 +720,7 @@ public class AdminController : Controller
         return RedirectToAction(nameof(Staff));
     }
 
-    // データベース管理のパスワードリセット：モーダルの確認画面で「確定」を押したときに、その職員のパスワードを初期パスワードにする。
+    // 名簿管理のパスワードリセット：モーダルの確認画面で「確定」を押したときに、その職員のパスワードを初期パスワードにする。
     // 管理者としてログインしていれば、ほかの認証はしない
     [HttpPost]
     [ValidateAntiForgeryToken]
@@ -778,7 +784,14 @@ public class AdminController : Controller
         var (detail, error) = StaffDetail.Read(weeklyMax, monthlyMax, shiftMaxA, shiftMaxB, shiftMaxC, weekdayNg);
         var reason = exclude ? excludeReason?.Trim() : null;
         if (reason?.Length > 255) error ??= "免除理由は 255 文字までにしてください。";
-        return (detail.WeeklyMax, detail.MonthlyMax, detail.ShiftPeriodMax, detail.WeekdayNg, string.IsNullOrEmpty(reason) ? null : reason, error);
+        return (detail.WeeklyMax, detail.MonthlyMax, detail.ShiftMonthlyMax, detail.WeekdayNg, string.IsNullOrEmpty(reason) ? null : reason, error);
+    }
+
+    // 表示名（任意。DB の DisplayName）：氏名と同じく空白をそろえ、空欄なら NULL
+    private static string? DisplayNameValue(string? displayName)
+    {
+        var value = StaffDirectory.NormalizeName(displayName);
+        return value.Length == 0 ? null : value;
     }
 
     // 個人条件（任意）：チェックしたものを「, 」区切りにする（例「シニア」「シニア, 休日なし」）。どちらもなしなら NULL

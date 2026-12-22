@@ -55,6 +55,8 @@ public static class AllocationChecker
                 var name = i < day.Staff.Length ? day.Staff[i] : "";
                 if (string.IsNullOrEmpty(name))
                 {
+                    // 初日の深夜と、最終日の昼・準夜は配分しないので、空いていてよい
+                    if (!Shifts.IsServed(day.Date, (ShiftType)i, result.Start, result.End)) continue;
                     empty.Add($"{DateText.FormatMonthDay(day.Date)}の{ShiftName(i)}に担当者がいません");
                     continue;
                 }
@@ -109,9 +111,9 @@ public static class AllocationChecker
         if (wish.MonthlyMax is int monthly)
             foreach (var g in own.GroupBy(d => (d.Date.Year, d.Date.Month)).Where(g => g.Count() > monthly))
                 problems.Add($"{g.Key.Month}月に{g.Count()}回入っています（月{monthly}回まで）");
-        foreach (var g in own.GroupBy(d => d.Shift))
-            if (wish.ShiftMax?[ShiftCodes.All[g.Key]] is int max && g.Count() > max)
-                problems.Add($"{ShiftName(g.Key)}に{g.Count()}回入っています（{ShiftName(g.Key)}は期全体で{max}回まで）");
+        foreach (var g in own.GroupBy(d => (d.Date.Year, d.Date.Month, d.Shift)))
+            if (wish.ShiftMax?[ShiftCodes.All[g.Key.Shift]] is int max && g.Count() > max)
+                problems.Add($"{g.Key.Month}月に{ShiftName(g.Key.Shift)}に{g.Count()}回入っています（{ShiftName(g.Key.Shift)}は月{max}回まで）");
     }
 
     // 0・1・2 → 昼・準夜・深夜
