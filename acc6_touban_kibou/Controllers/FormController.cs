@@ -114,8 +114,9 @@ public class FormController : Controller
 
         // 毎週決まって入れない曜日とシフト（Staff の詳細設定の曜日別）。まだ提出していない人は、その日を最初からグレーにする。
         // 提出済みの人は、管理者が条件を変えたのが提出の前でも後でも、本人の提出を優先する（グレーを足さない）
+        // 締切後も、未提出の人には登録された条件だけのカレンダーを見せるので読む
         var weekdayNg = new WeekdayNg();
-        if (settings.IsAccepting && !isClosed)
+        if (settings.IsAccepting && (!isClosed || previous == null))
         {
             try
             {
@@ -129,16 +130,19 @@ public class FormController : Controller
         }
 
         // 本人の詳細設定（管理者が名簿管理で登録したもの。この画面では表示するだけ）
-        // 個人条件の「休日なし」も表示する（休日あり／休日なし。本人は変えられない）
-        // 「休日なし」も、提出済みの人には足さない（管理者が付けたのが提出の前でも後でも、本人の提出を優先する）
+        // 個人条件の「土日なし」「祝日なし」も表示する（土日あり／なし・祝日あり／なし。本人は変えられない）
+        // これらも、提出済みの人には足さない（管理者が付けたのが提出の前でも後でも、本人の提出を優先する）
         StaffDetail? detail = null;
-        var noHoliday = false;
+        var noWeekend = false;
+        var noNational = false;
         if (settings.IsAccepting)
         {
             try
             {
                 (detail, _) = await _staff.GetDetailByEmailAsync(email);
-                noHoliday = (await _staff.GetConditionByEmailAsync(email))?.Contains("休日なし") == true;
+                var condition = await _staff.GetConditionByEmailAsync(email);
+                noWeekend = StaffCondition.HasNoWeekend(condition);
+                noNational = StaffCondition.HasNoNational(condition);
             }
             catch (MySqlException ex)
             {
@@ -148,7 +152,7 @@ public class FormController : Controller
 
         // この期にまだ提出していなければ、「入れるシフト」は Staff の担当シフト（Status。例「A, B」）に合わせておく。
         // 未設定・DB に届かないときは、全部（昼・準夜・深夜）にチェックを入れておく。
-        // 個人条件（PersonalCondition）に「休日なし」がある人は、休日（土日祝）を最初からグレーにしておく
+        // 個人条件（PersonalCondition）に「土日なし」「祝日なし」がある人は、その日を最初からグレーにしておく
         if (draft == null)
         {
             var shifts = new List<string>();
@@ -167,7 +171,7 @@ public class FormController : Controller
                 draft.Unavailable = shifts.ToDictionary(c => c, _ => new List<DateOnly>());
                 for (var d = settings.PeriodStart!.Value; d <= settings.PeriodEnd!.Value; d = d.AddDays(1))
                     foreach (var code in shifts)
-                        if ((noHoliday && DateText.IsHoliday(d)) || weekdayNg.IsNg(d, code)) draft.Unavailable[code].Add(d);
+                        if (StaffCondition.IsDayOff(d, noWeekend, noNational) || weekdayNg.IsNg(d, code)) draft.Unavailable[code].Add(d);
             }
         }
 
@@ -180,10 +184,11 @@ public class FormController : Controller
             AddedShifts = addedShifts,
             RemovedShifts = removedShifts,
             Detail = detail,
-            NoHoliday = noHoliday,
+            NoWeekend = noWeekend,
+            NoNational = noNational,
             IsExcluded = isExcluded,
-            // 締切後は、提出済みの人にだけカレンダー（表示のみ）を出す
-            Months = settings.IsAccepting && (!isClosed || previous != null)
+            // 締切後は、カレンダーを表示のみで出す（未提出の人は、登録された条件だけを反映したもの）
+            Months = settings.IsAccepting
                 ? CalendarMonth.Build(settings.PeriodStart!.Value, settings.PeriodEnd!.Value)
                 : new List<CalendarMonth>(),
             FromAdmin = FromAdmin,

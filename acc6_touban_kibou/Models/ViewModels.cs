@@ -24,8 +24,9 @@ public class ShiftFormViewModel
     public List<string> RemovedShifts { get; init; } = new();
     // 本人の詳細設定（回数の上限と曜日別の NG）。DB から読めなかったときは null。表示するだけで、本人は変えられない
     public StaffDetail? Detail { get; init; }
-    // 個人条件に「休日なし」があるか（「休日あり」「休日なし」と表示するだけ）
-    public bool NoHoliday { get; init; }
+    // 個人条件に「土日なし」「祝日なし」があるか（「土日あり／なし」「祝日あり／なし」と表示するだけ）
+    public bool NoWeekend { get; init; }
+    public bool NoNational { get; init; }
 
     public required List<CalendarMonth> Months { get; init; }
     // 管理者ページの「シフト希望を提出」から開いたとき true（管理者ページへ戻るリンクを出す）

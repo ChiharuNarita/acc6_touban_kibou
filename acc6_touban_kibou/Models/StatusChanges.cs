@@ -33,7 +33,7 @@ public class StatusChanges
 
     /// <summary>
     /// 提出（submittedAt）より後に変わったシフトを、提出の入れるシフト（shifts）と入れない日（unavailable）に反映し、加えた・外したシフトを返す。
-    /// 加えたシフトの入れない日は本人から聞いていないので、提出したシフトのすべてで入れない日と、登録された条件（休日なし・曜日別の NG）の日にする。
+    /// 加えたシフトの入れない日は本人から聞いていないので、提出したシフトのすべてで入れない日と、登録された条件（土日なし・祝日なし・曜日別の NG）の日にする。
     /// </summary>
     public (List<string> Added, List<string> Removed) ApplyTo(List<string> shifts, Dictionary<string, List<DateOnly>> unavailable,
         DateTime submittedAt, StaffCondition? condition, DateOnly start, DateOnly end)

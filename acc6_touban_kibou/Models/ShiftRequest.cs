@@ -8,6 +8,13 @@ public static class ShiftCodes
 {
     public static readonly IReadOnlyList<string> All = new[] { "A", "B", "C" };
 
+    /// <summary>カレンダー・確認画面に並べる順（深夜はその日の朝の勤務なので、時間の順に深夜・昼・準夜）</summary>
+    public static readonly IReadOnlyList<string> DisplayOrder = new[] { "C", "A", "B" };
+
+    /// <summary>その日のそのシフトを配分するか。初日の深夜（C）と、最終日の昼（A）・準夜（B）は配分しないので、カレンダーにも出さない（Allocation.Shifts.IsServed と同じ）</summary>
+    public static bool IsServed(string code, DateOnly date, DateOnly start, DateOnly end) =>
+        !(date == start && code == "C") && !(date == end && code != "C");
+
     public static string Name(string code) => code switch
     {
         "A" => "昼",

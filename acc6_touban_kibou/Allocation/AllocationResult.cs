@@ -9,10 +9,14 @@ public record AllocationDay(DateOnly Date, string? Holiday, string[] Staff);
 /// 担当者 1 人の回数。Counts は今回の昼・準夜・深夜の回数、PastCounts・PastHoliday は前回・前々回に実際に入った回数の合計。
 /// Assumed は、前回・前々回に当番のない期があり、配分ではその期をほかの人の平均とみなして計算したとき true（みなした回数は PastCounts に含めない）。
 /// AssumedText は、そのみなした回数（例「前回 7回・前々回 7回」）。記録する前に保存した結果では null で、PastCounts にみなした回数が入っている。
-/// Blocked は、期間中に 1 日も入れないシフト（昼・準夜・深夜の順）で、担当シフトにないものと、全部の日が NG のもの。HolidayBlocked は休日に 1 日も入れないとき true。
+/// Blocked は、期間中に 1 日も入れないシフト（昼・準夜・深夜の順）で、担当シフトにないものと、全部の日が NG のもの。HolidayBlocked は休日（土日祝）に 1 日も入れないとき true。
+/// Holiday・PastHoliday は土日祝を合わせた回数。表では「休日」（土日）と「祝日」（土日以外の祝日。振替休日・国民の休日を含む）に分けて出す。
+/// Weekend・PastWeekend は Holiday・PastHoliday のうち土日の回数、WeekendBlocked・NationalBlocked は土日・祝日に 1 日も入れないとき true。
+/// 分けて記録する前に保存した結果では null（今回の回数はシフト表から数え直し、入れないかどうかは HolidayBlocked で代用する）。
 /// </summary>
 public record AllocationStaff(string Name, string Shifts, string Limit, int[] Counts, int Holiday, int[] PastCounts, int PastHoliday, bool Assumed,
-    bool[]? Blocked = null, bool HolidayBlocked = false, string? AssumedText = null)
+    bool[]? Blocked = null, bool HolidayBlocked = false, string? AssumedText = null,
+    int? Weekend = null, int? PastWeekend = null, bool? WeekendBlocked = null, bool? NationalBlocked = null)
 {
     // Blocked を記録する前に保存した結果では、入れるシフトの書き方（例「昼・深夜」「昼のみ」）から判断する
     public bool IsBlocked(int shift) => Blocked != null ? Blocked[shift]
@@ -54,6 +58,15 @@ public class AllocationResult
     public string Display(string name) => DisplayNames != null && DisplayNames.TryGetValue(name, out var display) ? display : name;
 
     private static readonly string[] Weekdays = { "日", "月", "火", "水", "木", "金", "土" };
+
+    public static bool IsWeekend(DateOnly date) => date.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday;
+
+    /// <summary>今回の土日の回数（Weekend がない古い結果では、シフト表から数える）。</summary>
+    public int WeekendCount(AllocationStaff s) =>
+        s.Weekend ?? Days.Where(d => IsWeekend(d.Date)).Sum(d => d.Staff.Count(n => n == s.Name));
+
+    /// <summary>今回の祝日（土日以外）の回数。</summary>
+    public int NationalCount(AllocationStaff s) => s.Holiday - WeekendCount(s);
 
     /// <summary>
     /// 配分アプリの「CSVで保存」と同じ形式。次の期の「前回の結果 CSV」としてそのまま使える（配分アプリでも読めるよう、見出しは「夜」のまま）。担当者は表示名で書く。

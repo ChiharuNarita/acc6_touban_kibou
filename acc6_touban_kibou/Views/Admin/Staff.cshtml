@@ -89,7 +89,7 @@
                             if (hiddenColumns.Contains(table.Columns[i])) continue;
                             if (i == conditionIndex)
                             {
-                                <td class="condition-col">
+                                <td class="condition-col@(StaffCondition.HasNoNational(Cell(row, "PersonalCondition")) ? " no-national" : "")">
                                     @foreach (var item in ConditionItems(row))
                                     {
                                         <div>@item</div>
@@ -178,11 +178,13 @@
                     <option value="Admin">管理者</option>
                 </select>
 
-                @* DB の PersonalCondition。任意で、両方チェックしてもよい（例 "シニア"・"シニア, 休日なし"。なしは NULL） *@
+                @* DB の PersonalCondition。任意で、いくつチェックしてもよい（例 "シニア"・"シニア, 土日なし, 祝日なし"。なしは NULL）。
+                   土日なし＝土曜・日曜は入らない、祝日なし＝祝日（振替休日・国民の休日を含む）は入らない。前の「休日なし」は両方にチェックが入って開く *@
                 <span class="field-label">個人条件</span>
                 <div class="status-checks">
                     <label class="check"><input type="checkbox" id="staff-cond-senior" name="conditionSenior" value="true" />シニア</label>
-                    <label class="check"><input type="checkbox" id="staff-cond-noholiday" name="conditionNoHoliday" value="true" />休日なし</label>
+                    <label class="check"><input type="checkbox" id="staff-cond-noweekend" name="conditionNoWeekend" value="true" />土日なし</label>
+                    <label class="check"><input type="checkbox" id="staff-cond-nonational" name="conditionNoNational" value="true" />祝日なし</label>
                 </div>
 
                 @* 「詳細設定」を押すと、回数の上限の欄が開く（設定済みの人の編集では最初から開く）。DB の WeeklyMax・MonthlyMax。空欄は上限なし（NULL） *@

@@ -25,16 +25,20 @@ namespace acc6_touban_kibou.Allocation
         /// <summary>シフトごとの回数（昼・準夜・夜の順。添字は ShiftType の値）。</summary>
         public int[] Counts { get; } = new int[Shifts.Count];
         public int Holiday { get; set; }
+        /// <summary>Holiday のうち土日の回数（表の「休日」。Holiday − Weekend が平日の祝日＝表の「祝日」）。</summary>
+        public int Weekend { get; set; }
         public int Total => Counts.Sum();
 
         /// <summary>Counts・Holiday のうち、当番が無い期を他の人の平均とみなした分（実際には入っていない回数）。</summary>
         public int[] AssumedCounts { get; } = new int[Shifts.Count];
         public int AssumedHoliday { get; set; }
+        public int AssumedWeekend { get; set; }
 
         /// <summary>実際に入った回数（画面にはこちらを出す。配分の均等化には、みなした分を含む Counts・Holiday を使う）。</summary>
         public int Actual(ShiftType shift) => Counts[(int)shift] - AssumedCounts[(int)shift];
         public int ActualTotal => Total - AssumedCounts.Sum();
         public int ActualHoliday => Holiday - AssumedHoliday;
+        public int ActualWeekend => Weekend - AssumedWeekend;
         public int this[ShiftType shift] => Counts[(int)shift];
 
         /// <summary>true: 前回・前々回のどちらか（または両方）に当番が無いため、その期は他の人の平均を仮定した値を含む。</summary>
@@ -50,11 +54,13 @@ namespace acc6_touban_kibou.Allocation
             if (others.Count == 0) return h;
             int total = (int)Math.Round(others.Average(o => o.Total), MidpointRounding.AwayFromZero);
             h.Holiday = (int)Math.Round(others.Average(o => o.Holiday), MidpointRounding.AwayFromZero);
+            h.Weekend = Math.Min(h.Holiday, (int)Math.Round(others.Average(o => o.Weekend), MidpointRounding.AwayFromZero));
             var shifts = Shifts.All.Where(s => allowed.HasFlag(Shifts.Flag(s))).ToList();
             for (int i = 0; i < shifts.Count; i++)
                 h.Counts[(int)shifts[i]] = total / shifts.Count + (i < total % shifts.Count ? 1 : 0);
             h.Counts.CopyTo(h.AssumedCounts, 0);
             h.AssumedHoliday = h.Holiday;
+            h.AssumedWeekend = h.Weekend;
             return h;
         }
 
@@ -71,6 +77,8 @@ namespace acc6_touban_kibou.Allocation
                 }
                 sum.Holiday += p.Holiday;
                 sum.AssumedHoliday += p.AssumedHoliday;
+                sum.Weekend += p.Weekend;
+                sum.AssumedWeekend += p.AssumedWeekend;
             }
             return sum;
         }
@@ -217,6 +225,7 @@ namespace acc6_touban_kibou.Allocation
                     var h = Get(name);
                     h.Counts[(int)shift]++;
                     if (day.IsHoliday) h.Holiday++;
+                    if (day.Date.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday) h.Weekend++;
                 }
             }
             return history;

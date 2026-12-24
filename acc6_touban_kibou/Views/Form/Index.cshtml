@@ -49,7 +49,7 @@ else
             <p>提出締切を過ぎたため、@(Model.Settings.PeriodLabel)のシフト希望の受付は終了しました。</p>
             @if (Model.PreviousSubmittedAt == null && Model.PreviousError == null)
             {
-                <p>この期のシフト希望は提出されていません。</p>
+                <p>この期のシフト希望は提出されていません。下のカレンダーは、登録されている条件（担当シフト・土日／祝日・曜日別）だけを反映したものです。</p>
             }
         </div>
     }
@@ -86,7 +86,7 @@ else
     }
 
     @* 本人の登録（名簿管理で管理者が登録したもの）を表示するだけで、本人は変えられない。
-       詳細設定（回数の上限と、毎週決まって入れない曜日）・入れるシフト（担当シフト。「昼、準夜、深夜」のように並べる）・休日あり／休日なし（個人条件） *@
+       詳細設定（回数の上限と、毎週決まって入れない曜日）・入れるシフト（担当シフト。「昼、準夜、深夜」のように並べる）・土日あり／なし・祝日あり／なし（個人条件） *@
     <div class="my-detail">
         @if (Model.Detail is StaffDetail detail)
         {
@@ -99,7 +99,8 @@ else
         <div class="my-detail-row">
             <span class="my-detail-title">入れるシフト：</span>
             <span>@(Model.Draft.Shifts.Count == 0 ? "なし" : string.Join("、", ShiftCodes.Normalize(Model.Draft.Shifts).Select(ShiftCodes.Name)))</span>
-            <span class="my-detail-holiday">@(Model.NoHoliday ? "休日なし" : "休日あり")</span>
+            <span class="my-detail-holiday">@(Model.NoWeekend ? "土日なし" : "土日あり")</span>
+            <span class="my-detail-holiday">@(Model.NoNational ? "祝日なし" : "祝日あり")</span>
         </div>
         <p class="muted my-detail-note">個人の詳細設定を変更したい場合は管理者(北野)までご連絡ください</p>
     </div>
@@ -169,8 +170,15 @@ else
                                         <td class="@DayClass(date.Value)">
                                             <span class="day-num">@date.Value.Day</span>
                                             <div class="shift-buttons">
-                                                @foreach (var code in ShiftCodes.All)
+                                                @* ボタンは深夜・昼・準夜の順（ShiftCodes.DisplayOrder） *@
+                                                @foreach (var code in ShiftCodes.DisplayOrder)
                                                 {
+                                                    @* 配分しない時間帯（初日の深夜・最終日の昼と準夜）はボタンを出さず、ほかのボタンの位置がずれないよう空きにする *@
+                                                    if (!ShiftCodes.IsServed(code, date.Value, Model.Settings.PeriodStart!.Value, Model.Settings.PeriodEnd!.Value))
+                                                    {
+                                                        <span class="shift-slot-none" aria-hidden="true"></span>
+                                                        continue;
+                                                    }
                                                     var off = !Model.Draft.Has(code) || Model.Draft.IsOff(code, date.Value);
                                                     @* 入れるシフト（担当シフト）でないシフトのボタンも出し、全部グレーで押せなくしておく *@
                                                     <button type="button" class="shift-btn @(off ? "is-off" : "")" data-date="@iso" data-shift="@code" disabled="@(closed || !Model.Draft.Has(code))"

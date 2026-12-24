@@ -2,8 +2,8 @@
 @{
     ViewData["Title"] = "入力内容の確認";
     ViewData["User"] = Model.User;
-    // 入れるシフトだけ列を出す。並びは深夜（C）・昼（A）・準夜（B）の順（深夜はその日の朝の勤務。カレンダーは昼・準夜・深夜のまま）
-    var shifts = new[] { "C", "A", "B" }.Where(ShiftCodes.Normalize(Model.Draft.Shifts).Contains).ToList();
+    // 入れるシフトだけ列を出す。並びはカレンダーと同じ深夜（C）・昼（A）・準夜（B）の順（ShiftCodes.DisplayOrder。深夜はその日の朝の勤務）
+    var shifts = ShiftCodes.DisplayOrder.Where(ShiftCodes.Normalize(Model.Draft.Shifts).Contains).ToList();
 
     // 日曜・祝日はピンク、土曜は水色（フォームのカレンダーと同じ）
     string DayClass(DateOnly date) =>
@@ -27,7 +27,7 @@
             <dd>@PeriodText.FiscalLabel(Model.Settings.PeriodYear!.Value, Model.Settings.PeriodNo!.Value) （@DateText.Format(Model.Settings.PeriodStart!.Value) ～ @DateText.Format(Model.Settings.PeriodEnd!.Value)）</dd>
         </dl>
 
-        <p class="muted">× は運転当番に入れない日です。</p>
+        <p class="muted">× は運転当番に入れない日です。－ は当番を割り当てない時間帯（初日の深夜・最終日の昼と準夜）です。</p>
         <table class="confirm-table">
             <thead>
                 <tr>
@@ -45,7 +45,8 @@
                         <td>@DateText.FormatShort(row.Date)</td>
                         @foreach (var code in shifts)
                         {
-                            <td class="mark">@(row.Off.Contains(code) ? "×" : "")</td>
+                            @* 配分しない時間帯（初日の深夜・最終日の昼と準夜）は「－」 *@
+                            <td class="mark">@(!ShiftCodes.IsServed(code, row.Date, Model.Settings.PeriodStart!.Value, Model.Settings.PeriodEnd!.Value) ? "－" : row.Off.Contains(code) ? "×" : "")</td>
                         }
                     </tr>
                 }

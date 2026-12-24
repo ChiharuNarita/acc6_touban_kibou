@@ -34,10 +34,10 @@ namespace acc6_touban_kibou.Allocation
     /// 昼・準夜・夜の3シフトへの担当者割り当てを求める。運転期間は初日の昼から最終日の深夜（深夜はその日の朝の勤務）までなので、初日の深夜と最終日の昼・準夜は配分しない。
     /// 1. バックトラッキング法（制約充足探索）で全条件を満たす解を1つ見つける。
     ///    各ステップで候補数が最も少ないスロットから割り当て（MRVヒューリスティック）、
-    ///    候補の並び順は「今回の回数が少ない担当者」「（休日スロットでは）休日割当回数が少ない担当者」
+    ///    候補の並び順は「今回の回数が少ない担当者」「（祝日スロットでは）祝日割当回数が少ない担当者」「（休日スロットでは）休日割当回数が少ない担当者」
     ///    「総割当回数が少ない担当者」「そのシフトの回数が他のシフトより少ない担当者」を優先する。
     /// 2. 見つかった解を焼きなまし法（担当者の付け替え・入れ替え）で改善し、
-    ///    総割当回数・休日（土日祝）割当回数・昼／準夜／夜それぞれの回数ができるだけ均等になるようにする。
+    ///    総割当回数・休日（土日祝）割当回数・祝日（土日以外）割当回数・昼／準夜／夜それぞれの回数ができるだけ均等になるようにする。
     /// 必ず守る条件は、全日に昼・準夜・夜 各1人、Pattern、不可日、同じ日に2つ以上のシフトは不可、割り当て間隔、
     /// 週・月の回数の上限、シフト別の月あたりの上限、今回昼シフト最低1回（期間中に昼に入れる日が無い人は除く）の8つで、
     /// 守れない場合だけ失敗を返す。合計シフト回数（昼・準夜・夜とも1回と数える）は、なるべく次を満たすよう段階的に解く。
@@ -56,6 +56,8 @@ namespace acc6_touban_kibou.Allocation
         // シフトごとの回数（添字は ShiftType の値）。前回・前々回の回数から始める累計
         private readonly Dictionary<StaffMember, int[]> _count;
         private readonly Dictionary<StaffMember, int> _holidayCount;
+        // 土日以外の祝日（振替休日・国民の休日を含む）の回数。休日（土日祝）の回数がそろっても、祝日ばかりの人が出ないよう別にそろえる
+        private readonly Dictionary<StaffMember, int> _nationalCount;
         private readonly List<Slot> _unassigned = new();
 
         // 今回の期間内の回数（前回・前々回を含まない）と、各人の今回の最低・最高回数。
@@ -92,6 +94,7 @@ namespace acc6_touban_kibou.Allocation
 
         private const int WeightTotal = 4;
         private const int WeightHoliday = 4;
+        private const int WeightNational = 4;
         private const int WeightShiftBalance = 1;
         private const int WeightSpacing = 1;
         private const double InitialTemperature = 10.0;
@@ -111,6 +114,7 @@ namespace acc6_touban_kibou.Allocation
             _staffDates = staff.ToDictionary(s => s, _ => new List<DateOnly>());
             _count = staff.ToDictionary(s => s, s => History(s)?.Counts.ToArray() ?? new int[Shifts.Count]);
             _holidayCount = staff.ToDictionary(s => s, s => History(s)?.Holiday ?? 0);
+            _nationalCount = staff.ToDictionary(s => s, s => History(s) is StaffHistory h ? h.Holiday - h.Weekend : 0);
             _periodTotal = staff.ToDictionary(s => s, _ => 0);
             _periodCount = staff.ToDictionary(s => s, _ => new int[Shifts.Count]);
             _shiftWeights = staff.ToDictionary(s => s, ShiftWeights);
@@ -636,9 +640,13 @@ namespace acc6_touban_kibou.Allocation
             return true;
         }
 
+        // 土日以外の祝日（休日のうち土曜・日曜でない日）
+        private bool IsNational(DateOnly date) => _isHoliday(date) && date.DayOfWeek is not (DayOfWeek.Saturday or DayOfWeek.Sunday);
+
         private void OrderCandidates(List<StaffMember> candidates, Slot slot)
         {
             bool holiday = _isHoliday(slot.Date);
+            bool national = IsNational(slot.Date);
             candidates.Sort((a, b) =>
             {
                 // 今回の回数の条件で行き詰まらないよう、最低回数までの残りが多い人（今回の回数が少ない人）を最優先にする
@@ -652,6 +660,10 @@ namespace acc6_touban_kibou.Allocation
                     bool needA = LacksDay(a), needB = LacksDay(b);
                     if (needA != needB) return needA ? -1 : 1;
                 }
+
+                // 祝日スロットでは、祝日の回数が少ない人を先にする
+                if (national && _nationalCount[a] != _nationalCount[b])
+                    return _nationalCount[a].CompareTo(_nationalCount[b]);
 
                 if (holiday && _holidayCount[a] != _holidayCount[b])
                     return _holidayCount[a].CompareTo(_holidayCount[b]);
@@ -701,6 +713,7 @@ namespace acc6_touban_kibou.Allocation
             _periodCount[staff][(int)slot.Shift]++;
             CountMonthShift(staff, slot, 1);
             if (_isHoliday(slot.Date)) _holidayCount[staff]++;
+            if (IsNational(slot.Date)) _nationalCount[staff]++;
             if (++_periodTotal[staff] == _maxTotal[staff] && _quotaGroup.Contains(staff)) _atMaxGroup++;
         }
 
@@ -712,11 +725,12 @@ namespace acc6_touban_kibou.Allocation
             _periodCount[staff][(int)slot.Shift]--;
             CountMonthShift(staff, slot, -1);
             if (_isHoliday(slot.Date)) _holidayCount[staff]--;
+            if (IsNational(slot.Date)) _nationalCount[staff]--;
             if (_periodTotal[staff]-- == _maxTotal[staff] && _quotaGroup.Contains(staff)) _atMaxGroup--;
         }
 
         /// <summary>
-        /// 均等性の評価値（小さいほど良い）。総割当回数と休日割当回数の二乗和（スロット総数が一定なので分散の最小化と同値）と、
+        /// 均等性の評価値（小さいほど良い）。総割当回数・休日割当回数・祝日（土日以外）割当回数の二乗和（スロット総数が一定なので分散の最小化と同値）と、
         /// 各担当者の昼・準夜・夜の回数の偏り（今回の期間内と、1年分の累計の両方。ShiftImbalance）を重み付けして合計する。
         /// 全員の合計回数がそろい、各人の中で昼・準夜・夜がそろえば、昼・準夜・夜それぞれの回数も人の間でそろう。
         /// 今回の回数の二乗和も加える（今回の差1以下の条件を外して解いた場合に、今回の回数もなるべくそろえるため。
@@ -734,8 +748,9 @@ namespace acc6_touban_kibou.Allocation
         {
             long total = _count[s].Sum();
             long holiday = _holidayCount[s];
+            long national = _nationalCount[s];
             long period = _periodTotal[s];
-            long cost = WeightTotal * total * total + WeightHoliday * holiday * holiday + WeightTotal * period * period;
+            long cost = WeightTotal * total * total + WeightHoliday * holiday * holiday + WeightNational * national * national + WeightTotal * period * period;
             // 昼・準夜・夜の回数は、今回の期間内と、1年分（前回・前々回＋今回）の累計の両方で 1:1:1（シフト別の上限がある人はその割合）に近づける
             cost += WeightShiftBalance * (ShiftImbalance(s, _periodCount[s]) + ShiftImbalance(s, _count[s]));
             return cost + WeightSpacing * SpacingPenalty(s);

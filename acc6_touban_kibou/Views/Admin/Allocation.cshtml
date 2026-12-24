@@ -12,6 +12,8 @@
         : "";
     // 前回・前々回の結果 CSV を使ったときは「今回 (累計)」
     string Count(int current, int past) => result!.HasHistory ? $"{current} ({current + past})" : current.ToString();
+    // 休日（土日）と祝日（土日以外）。分けて記録する前の結果では、前回・前々回の分けた回数がないので今回の回数だけ出す
+    string SplitCount(int current, int? past) => past is int p ? Count(current, p) : current.ToString();
     var suffix = result?.HasHistory == true ? " (累計)" : "";
     var against = (Model.Check?.Staff ?? new()).Where(s => s.Duties.Any(d => d.AgainstCondition)).ToList();
     // ミスマッチのある当番（シフト表のセルを赤くするのに使う）
@@ -92,7 +94,7 @@ else
         </div>
     }
 
-    @* 本人は入れると提出したが、登録の条件（休日なし・曜日別の NG）では入れない日。ミスマッチではないので、参考として分けて出す *@
+    @* 本人は入れると提出したが、登録の条件（土日なし・祝日なし・曜日別の NG）では入れない日。ミスマッチではないので、参考として分けて出す *@
     @if (against.Count > 0)
     {
         <div class="card check-summary is-note">
@@ -143,13 +145,13 @@ else
         <section>
             <div class="table-title-row">
                 <h2><partial name="_Icon" model="@("list")" />担当者ごとの回数</h2>
-                <span class="blocked-legend"><span class="blocked"></span>入れないシフト・休日</span>
+                <span class="blocked-legend"><span class="blocked"></span>入れないシフト・休日・祝日</span>
             </div>
             <div class="table-scroll">
                 <table class="confirm-table allocation-table allocation-summary">
                     <thead>
                         <tr>
-                            <th>担当者</th>@foreach (var shift in Shifts.TableOrder) { <th>@Shifts.Label(shift)@(suffix)</th> }<th>合計@(suffix)</th><th>休日@(suffix)</th>
+                            <th>担当者</th>@foreach (var shift in Shifts.TableOrder) { <th>@Shifts.Label(shift)@(suffix)</th> }<th>合計@(suffix)</th><th title="土曜・日曜">休日@(suffix)</th><th title="土日以外の祝日（振替休日・国民の休日を含む）">祝日@(suffix)</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -162,7 +164,12 @@ else
                                     <td class="num @(s.IsBlocked(i) ? "blocked" : null)" title="@(s.IsBlocked(i) ? "入れないシフト" : null)">@Count(s.Counts[i], s.PastCounts[i])</td>
                                 }
                                 <td class="num"><strong>@Count(s.Total, s.PastTotal)</strong></td>
-                                <td class="num @(s.HolidayBlocked ? "blocked" : null)" title="@(s.HolidayBlocked ? "休日は入れない" : null)">@Count(s.Holiday, s.PastHoliday)</td>
+                                @{
+                                    var weekendBlocked = s.WeekendBlocked ?? s.HolidayBlocked;
+                                    var nationalBlocked = s.NationalBlocked ?? s.HolidayBlocked;
+                                }
+                                <td class="num @(weekendBlocked ? "blocked" : null)" title="@(weekendBlocked ? "土日は入れない" : null)">@SplitCount(result.WeekendCount(s), s.PastWeekend)</td>
+                                <td class="num @(nationalBlocked ? "blocked" : null)" title="@(nationalBlocked ? "祝日は入れない" : null)">@SplitCount(result.NationalCount(s), s.PastHoliday - s.PastWeekend)</td>
                             </tr>
                         }
                     </tbody>
@@ -200,7 +207,7 @@ else
             <div class="table-title-row">
                 <h2><partial name="_Icon" model="@("list")" />希望との照合</h2>
             </div>
-            <p class="muted">今の提出状況と照合しています。未提出の人のNG日は、登録された「休日なし」と曜日別のNGです。NG日は対象期間の分だけで、記号は A＝昼、B＝準夜、C＝深夜（記号なしは終日）です。赤字の日付はパトロールシフトの日です。</p>
+            <p class="muted">今の提出状況と照合しています。未提出の人のNG日は、登録された「土日なし」「祝日なし」と曜日別のNGです。NG日は対象期間の分だけで、記号は A＝昼、B＝準夜、C＝深夜（記号なしは終日）です。赤字の日付はパトロールシフトの日です。</p>
             <div class="table-scroll">
                 <table class="confirm-table allocation-table check-table">
                     <thead>

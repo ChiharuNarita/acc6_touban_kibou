@@ -18,7 +18,7 @@ window.staffDetail = (function () {
     const shiftMaxValue = () => Object.entries(shiftMax).filter(([, el]) => el.value).map(([code, el]) => code + Number(el.value)).join(',');
     const shiftMaxText = value => value ? value.split(',').map(t => `${shiftNames[t[0]]} ${t.slice(1)} 回`).join('・') + 'まで' : '上限なし';
 
-    // 曜日別：1 行が 1 つの曜日（または平日・土日祝）。✓ のないシフトを NG として「平C,土ABC」の形（DB の WeekdayNg）にする。
+    // 曜日別：1 行が 1 つの曜日（または平日・土日・祝日）。✓ のないシフトを NG として「平C,土ABC」の形（DB の WeekdayNg）にする。
     // 選べるもの・並び・名前は、プルダウンの選択肢（サーバー側の WeekdayNg.Days）から取る
     const dayLabels = new Map(Array.from(weekdayTemplate.content.querySelectorAll('option'))
         .filter(o => o.value).map(o => [o.value, o.textContent.trim()]));

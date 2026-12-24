@@ -94,11 +94,17 @@ public class AllocationRunner
 
         var counts = staff.ToDictionary(s => s, _ => new int[Shifts.Count]);
         var holidays = staff.ToDictionary(s => s, _ => 0);
+        var weekends = staff.ToDictionary(s => s, _ => 0);
         foreach (var (slot, person) in assignments)
         {
             counts[person][(int)slot.Shift]++;
             if (calendar.IsHoliday(slot.Date)) holidays[person]++;
+            if (AllocationResult.IsWeekend(slot.Date)) weekends[person]++;
         }
+        // 1 日も入れないかを見るとき、期間にその日がなければ入れないとはみなさない
+        bool CannotWorkAny(StaffMember s, Func<DateOnly, bool> matches) =>
+            days.Any(d => matches(d.Date)) && !days.Any(d => matches(d.Date) && Shifts.All.Any(shift => s.CanWork(d.Date, shift)));
+        bool IsNational(DateOnly d) => calendar.IsHoliday(d) && !AllocationResult.IsWeekend(d);
 
         return (new AllocationResult
         {
@@ -120,9 +126,10 @@ public class AllocationRunner
                     // 表の累計には、実際に入った回数だけを出す
                     Shifts.All.Select(shift => h?.Actual(shift) ?? 0).ToArray(), h?.ActualHoliday ?? 0, h?.Assumed ?? false,
                     Shifts.All.Select(shift => !days.Any(d => s.CanWork(d.Date, shift))).ToArray(),
-                    // 期間に休日がなければ、休日に入れないとはみなさない
-                    days.Any(d => calendar.IsHoliday(d.Date)) && !days.Any(d => calendar.IsHoliday(d.Date) && Shifts.All.Any(shift => s.CanWork(d.Date, shift))),
-                    history.AssumedText.GetValueOrDefault(s));
+                    CannotWorkAny(s, calendar.IsHoliday),
+                    history.AssumedText.GetValueOrDefault(s),
+                    weekends[s], h?.ActualWeekend ?? 0,
+                    CannotWorkAny(s, AllocationResult.IsWeekend), CannotWorkAny(s, IsNational));
             }).ToList(),
         }, null);
     }

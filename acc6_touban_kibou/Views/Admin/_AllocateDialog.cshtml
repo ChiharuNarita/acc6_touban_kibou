@@ -5,7 +5,7 @@
     <form id="allocate-form" asp-controller="Admin" asp-action="Allocate" method="post" enctype="multipart/form-data"
           data-status-url="@Url.Action("AllocateStatus", "Admin")">
         <h2 id="allocate-dialog-title">@(Model.HasAllocation ? "シフトを再配分する" : "シフトを配分する")</h2>
-        <p>今の提出状況（「CSVで出力」と同じ内容）で、シフト表を作ります。まだ提出していない人は、全日程OKとして配分します。ただし、名簿管理に「休日なし」や曜日別のNGが登録されていれば、その日だけ外します。</p>
+        <p>今の提出状況（「CSVで出力」と同じ内容）で、シフト表を作ります。まだ提出していない人は、全日程OKとして配分します。ただし、名簿管理に「土日なし」「祝日なし」や曜日別のNGが登録されていれば、その日だけ外します。</p>
         <div class="staff-fields">
             <span class="field-label">対象期間</span>
             <span class="allocate-period">@Model.Settings.PeriodLabel（@DateText.FormatMonthDay(Model.Settings.PeriodStart!.Value) ～ @DateText.FormatMonthDay(Model.Settings.PeriodEnd!.Value)）</span>

@@ -3,7 +3,7 @@ using acc6_touban_kibou.Services;
 
 namespace acc6_touban_kibou.Allocation;
 
-/// <summary>照合に使う、1 人分の今の希望。Row の入れない日には、配分と同じく「休日なし」と曜日別の NG も入っている。</summary>
+/// <summary>照合に使う、1 人分の今の希望。Row の入れない日には、配分と同じく「土日なし」「祝日なし」と曜日別の NG も入っている。</summary>
 public record StaffWish(RequestRow Row, int? WeeklyMax, int? MonthlyMax, StaffCondition? Condition, ShiftLimits? ShiftMax)
 {
     /// <summary>配分の対象になる人（配分対象外を除く、提出した人と未提出の人）の希望を、「CSVで出力」と同じ範囲で作る。</summary>
@@ -21,7 +21,7 @@ public record StaffWish(RequestRow Row, int? WeeklyMax, int? MonthlyMax, StaffCo
 }
 
 /// <summary>配分された 1 回分。Shift は 0＝昼・1＝準夜・2＝深夜。Problems はその回についてのミスマッチ（なければ空）。
-/// AgainstCondition は、本人は入れると提出したが、登録された「休日なし」・曜日別の NG に当てはまる日（ミスマッチには数えず、参考として出す）。</summary>
+/// AgainstCondition は、本人は入れると提出したが、登録された「土日なし」「祝日なし」・曜日別の NG に当てはまる日（ミスマッチには数えず、参考として出す）。</summary>
 public record CheckedDuty(DateOnly Date, int Shift, List<string> Problems)
 {
     public bool AgainstCondition { get; set; }

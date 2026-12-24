@@ -822,6 +822,12 @@ button.admin-link {
   }
 }
 
+/* 配分しない時間帯（初日の深夜・最終日の昼と準夜）：ボタンの代わりの空き */
+.shift-slot-none {
+  flex: 1;
+  min-width: 0;
+}
+
 .shift-btn:hover {
   border-color: var(--cal-btn-hover);
   background: var(--cal-btn-hover);
@@ -1425,6 +1431,11 @@ button.admin-link {
 .staff-table .condition-col {
   min-width: 12rem;
   overflow-wrap: anywhere;
+}
+
+/* 個人条件が「祝日なし」の人の欄に、カレンダーの祝日より薄い色を付ける（カーソルのある行・配分対象外の行はその色が優先） */
+.staff-table tbody td.no-national {
+  background: #f7eaec;
 }
 
 /* 配分対象外（編集モーダルで「シフト配分に含めない」にした職員）の行はグレーにする。編集などのボタンはそのまま使える */

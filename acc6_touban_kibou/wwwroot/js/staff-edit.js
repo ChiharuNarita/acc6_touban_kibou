@@ -15,7 +15,8 @@
     const statusC = document.getElementById('staff-status-c');
     const role = document.getElementById('staff-role');
     const condSenior = document.getElementById('staff-cond-senior');
-    const condNoHoliday = document.getElementById('staff-cond-noholiday');
+    const condNoWeekend = document.getElementById('staff-cond-noweekend');
+    const condNoNational = document.getElementById('staff-cond-nonational');
     const detailToggle = document.getElementById('staff-detail-toggle');
     const detail = document.getElementById('staff-detail');
     // 回数の上限と曜日別の入力欄（staff-detail.js）
@@ -37,7 +38,7 @@
     const shiftNames = detailFields.shiftNames;
     const roleText = value => value === 'Admin' ? '管理者' : '一般';
     // 個人条件（任意）：チェックしたものを「, 」区切りにする（サーバー側の ConditionValue と同じ）。確認画面では、なしは「なし」と出す
-    const conditionValue = () => [[condSenior, 'シニア'], [condNoHoliday, '休日なし']]
+    const conditionValue = () => [[condSenior, 'シニア'], [condNoWeekend, '土日なし'], [condNoNational, '祝日なし']]
         .filter(([c]) => c.checked).map(([, label]) => label).join(', ');
     const conditionText = value => value ? value.split(',').map(s => s.trim()).filter(s => s).join('・') : 'なし';
     // 確認画面での配分対象外の表示（DB の Exclude：1 → 対象外、0 → 対象）
@@ -137,7 +138,9 @@
         statusC.checked = values.status.includes('C');
         role.value = values.role === 'Admin' ? 'Admin' : '';
         condSenior.checked = values.condition.includes('シニア');
-        condNoHoliday.checked = values.condition.includes('休日なし');
+        // 分ける前の「休日なし」は、土日なし・祝日なしの両方にチェックを入れて開く（保存すると新しい書き方になる）
+        condNoWeekend.checked = values.condition.includes('土日なし') || values.condition.includes('休日なし');
+        condNoNational.checked = values.condition.includes('祝日なし') || values.condition.includes('休日なし');
         detailFields.load(values);
         showDetail(!!(values.weekly || values.monthly || values.shiftMax || values.weekdayNg));
         exclude.checked = values.exclude;

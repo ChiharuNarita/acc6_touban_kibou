@@ -173,7 +173,7 @@ public class AdminController : Controller
         // 提出した人（新しい順）のあとに、Staff にいてこの期にまだ提出していない人を ID 順に並べる。
         // Pattern は、提出した人は提出された希望（ShiftRequest.Pattern）、まだの人は Staff の担当シフト（Status）。
         // Staff の担当シフトと提出された希望が違っても提出の方を出し、Staff は書き換えない。
-        // Unavailable には、パトロールの日と、登録された「休日なし」・曜日別の NG の日も入れる（まだ提出していない人だけ。提出した人は、条件を変えたのが提出の前でも後でも本人の提出を優先して足さない）。
+        // Unavailable には、パトロールの日と、登録された「土日なし」「祝日なし」・曜日別の NG の日も入れる（まだ提出していない人だけ。提出した人は、条件を変えたのが提出の前でも後でも本人の提出を優先して足さない）。
         // まだの人は、入れない日がなければ空欄、SubmitTime 以降も空欄。
         // 配分対象外（Staff.Exclude = 1）の人は、提出していても CSV に出さない
         // WeeklyMax・MonthlyMax は Staff の「週何回まで」「月何回まで」、ShiftMonthlyMax はシフト別の月あたりの上限（例 A1,C2）。どれも配分で使い、上限なしは空欄
@@ -582,7 +582,7 @@ public class AdminController : Controller
     [ValidateAntiForgeryToken]
     // パスワードはここでは変えない（本人がログイン画面の「パスワード変更」で変える）
     public async Task<IActionResult> UpdateStaff(uint id, string? name, string? displayName, string? mail, bool statusA, bool statusB, bool statusC, string? role,
-        bool conditionSenior, bool conditionNoHoliday, string? weeklyMax, string? monthlyMax, string? shiftMaxA, string? shiftMaxB, string? shiftMaxC, string? weekdayNg, bool exclude, string? excludeReason)
+        bool conditionSenior, bool conditionNoWeekend, bool conditionNoNational, string? weeklyMax, string? monthlyMax, string? shiftMaxA, string? shiftMaxB, string? shiftMaxC, string? weekdayNg, bool exclude, string? excludeReason)
     {
         var adminEmail = AdminEmail;
         if (adminEmail == null) return RedirectToAction(nameof(Login));
@@ -613,7 +613,7 @@ public class AdminController : Controller
                 return RedirectToAction(nameof(Staff));
             }
 
-            if (!await _staff.UpdateAsync(id, newName, DisplayNameValue(displayName), newMail, newStatus, newRole, ConditionValue(conditionSenior, conditionNoHoliday),
+            if (!await _staff.UpdateAsync(id, newName, DisplayNameValue(displayName), newMail, newStatus, newRole, ConditionValue(conditionSenior, conditionNoWeekend, conditionNoNational),
                 weekly, monthly, shiftMax, weekday, exclude, reason))
             {
                 TempData.SetToast($"ID {id} の職員が見つかりませんでした。", isError: true);
@@ -643,7 +643,7 @@ public class AdminController : Controller
     [HttpPost]
     [ValidateAntiForgeryToken]
     public async Task<IActionResult> CreateStaff(string? name, string? displayName, string? mail, bool statusA, bool statusB, bool statusC, string? role,
-        bool conditionSenior, bool conditionNoHoliday, string? weeklyMax, string? monthlyMax, string? shiftMaxA, string? shiftMaxB, string? shiftMaxC, string? weekdayNg, bool exclude, string? excludeReason,
+        bool conditionSenior, bool conditionNoWeekend, bool conditionNoNational, string? weeklyMax, string? monthlyMax, string? shiftMaxA, string? shiftMaxB, string? shiftMaxC, string? weekdayNg, bool exclude, string? excludeReason,
         string? initialPassword, string? initialPasswordConfirm)
     {
         var adminEmail = AdminEmail;
@@ -669,7 +669,7 @@ public class AdminController : Controller
                 TempData.SetToast("このメールアドレスは、ほかの職員がすでに使っています。", isError: true);
                 return RedirectToAction(nameof(Staff));
             }
-            newId = await _staff.InsertAsync(newName, DisplayNameValue(displayName), newMail, newStatus, newRole, ConditionValue(conditionSenior, conditionNoHoliday),
+            newId = await _staff.InsertAsync(newName, DisplayNameValue(displayName), newMail, newStatus, newRole, ConditionValue(conditionSenior, conditionNoWeekend, conditionNoNational),
                 weekly, monthly, shiftMax, weekday, exclude, reason, PasswordHashing.Hash(initialPassword!));
         }
         catch (MySqlException ex)
@@ -794,10 +794,11 @@ public class AdminController : Controller
         return value.Length == 0 ? null : value;
     }
 
-    // 個人条件（任意）：チェックしたものを「, 」区切りにする（例「シニア」「シニア, 休日なし」）。どちらもなしなら NULL
-    private static string? ConditionValue(bool senior, bool noHoliday)
+    // 個人条件（任意）：チェックしたものを「, 」区切りにする（例「シニア」「シニア, 土日なし, 祝日なし」）。どれもなしなら NULL
+    private static string? ConditionValue(bool senior, bool noWeekend, bool noNational)
     {
-        var items = new[] { (senior, "シニア"), (noHoliday, "休日なし") }.Where(t => t.Item1).Select(t => t.Item2).ToList();
+        var items = new[] { (senior, StaffCondition.Senior), (noWeekend, StaffCondition.NoWeekendText), (noNational, StaffCondition.NoNationalText) }
+            .Where(t => t.Item1).Select(t => t.Item2).ToList();
         return items.Count == 0 ? null : string.Join(", ", items);
     }
 

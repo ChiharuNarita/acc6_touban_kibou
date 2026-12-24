@@ -48,7 +48,7 @@ namespace acc6_touban_kibou.Allocation
         public static bool IsServed(DateOnly date, ShiftType shift, DateOnly start, DateOnly end) =>
             !(date == start && shift == ShiftType.Night) && !(date == end && shift != ShiftType.Night);
 
-        /// <summary>表と結果 CSV の列の並び（深夜はその日の朝の勤務なので、時間の順に深夜・昼・準夜）。カレンダーは昼・準夜・深夜のまま。</summary>
+        /// <summary>表と結果 CSV の列の並び（深夜はその日の朝の勤務なので、時間の順に深夜・昼・準夜）。カレンダーも同じ順（ShiftCodes.DisplayOrder）。</summary>
         public static readonly ShiftType[] TableOrder = { ShiftType.Night, ShiftType.Day, ShiftType.Evening };
 
         /// <summary>例: 昼・準夜・夜 / 昼のみ</summary>

@@ -1,8 +1,9 @@
 ﻿@{
     // ログイン中のユーザー（ログイン後のページで ViewData["User"] に入れる）。ログアウト先は ViewData["LogoutController"] で切り替える
     var user = ViewData["User"] as UserInfo;
-    // 「使い方」で開くマニュアル：管理者としてログイン中は管理者マニュアル、それ以外（ログイン前・一般）は使い方マニュアル
-    var manual = Context.Session.GetString(SessionKeys.AdminEmail) != null
+    // 「使い方」で開くマニュアル：管理者としてログイン中のページは管理者マニュアル、それ以外（ログイン画面・一般）は使い方マニュアル。
+    // ログイン画面（user なし）は、同じブラウザに管理者のログインが残っていても使い方マニュアルにする
+    var manual = user != null && Context.Session.GetString(SessionKeys.AdminEmail) != null
         ? "~/docs/PFtoubanKibou_admin_manual.pdf"
         : "~/docs/PFtoubanKibou_manual.pdf";
 }

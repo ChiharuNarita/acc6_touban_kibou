@@ -16,7 +16,7 @@
 {
     <p class="field-error">シフト別の上限は、データベースに保存する列がないため、まだ使えません（Database/alter_Staff_ShiftPeriodToMonthly.sql を実行してください）。</p>
 }
-@* 曜日別：毎週決まって入れないシフト。✓ が入れるシフトで、✓ のないシフトを NG として「平C,土ABC」の形で送る。平日＝土日祝以外（DB の WeekdayNg） *@
+@* 曜日別：毎週決まって入れないシフト。✓ が入れるシフトで、✓ のないシフトを NG として「平C,土ABC」の形で送る。平日＝土日と祝日以外、土日＝土曜・日曜、祝日＝祝日（DB の WeekdayNg） *@
 <div class="weekday-box">
     <p class="weekday-title">曜日別<span class="field-note">入れるシフトだけに ✓ を付けてください（✓ のないシフトは毎週 NG）。</span></p>
     <input type="hidden" id="staff-weekday-ng" name="weekdayNg" />

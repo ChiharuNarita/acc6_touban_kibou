@@ -5,7 +5,7 @@ namespace acc6_touban_kibou.Services;
 public record StaffMember(string Name, string Mail);
 
 // 職員の一覧（Status は担当シフト「A」または「A, B」、Exclude は配分対象外 = シフト配分に含めない、
-// WeeklyMax・MonthlyMax は週・月の回数の上限で、上限なしは null。Condition は「休日なし」と曜日別の NG、
+// WeeklyMax・MonthlyMax は週・月の回数の上限で、上限なしは null。Condition は「土日なし」「祝日なし」と曜日別の NG、
 // ShiftMax はシフト別の月あたりの上限、StatusChanges は担当シフトを変えた日時、DisplayName は表示名（なし・列がなければ null））
 public record StaffListItem(string Name, string Mail, string? Status, bool Exclude, int? WeeklyMax, int? MonthlyMax, Models.StaffCondition Condition, Models.ShiftLimits ShiftMax,
     Models.StatusChanges StatusChanges, string? DisplayName = null);
@@ -100,7 +100,7 @@ public class StaffDirectory
 
     /// <summary>
     /// Staff の全員の氏名・メールアドレス・担当シフト（Status）・配分対象外（Exclude）・回数の上限（WeeklyMax / MonthlyMax / ShiftMonthlyMax）・
-    /// 入れない日の条件（PersonalCondition の「休日なし」と WeekdayNg）を ID 順に返す
+    /// 入れない日の条件（PersonalCondition の「土日なし」「祝日なし」と WeekdayNg）を ID 順に返す
     /// （提出状況の CSV と配分で、まだ提出していない人を担当シフト付きで並べ、配分対象外の人を除き、上限と条件を反映するのに使う）。
     /// </summary>
     public async Task<List<StaffListItem>> GetMembersAsync()
@@ -178,8 +178,8 @@ public class StaffDirectory
     }
 
     /// <summary>
-    /// Mail が一致する職員の個人条件（PersonalCondition。例「シニア, 休日なし」。いない・未設定なら null）。
-    /// シフト希望の画面で「休日なし」の最初のチェックを決めるのに使う。
+    /// Mail が一致する職員の個人条件（PersonalCondition。例「シニア, 土日なし, 祝日なし」。いない・未設定なら null）。
+    /// シフト希望の画面で「土日なし」「祝日なし」を表示し、最初のグレーを決めるのに使う。
     /// </summary>
     public async Task<string?> GetConditionByEmailAsync(string email)
     {
